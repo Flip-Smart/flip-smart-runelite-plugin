@@ -84,7 +84,7 @@ public class GrandExchangeTrackerCharacterizationTest
 			.thenReturn(CompletableFuture.completedFuture(null));
 		when(apiClient.dismissActiveFlipAsync(anyInt(), any()))
 			.thenReturn(CompletableFuture.completedFuture(true));
-		when(apiClient.dismissPendingBuyOrderAsync(anyInt(), any()))
+		when(apiClient.dismissPendingBuyAsync(anyInt(), any()))
 			.thenReturn(CompletableFuture.completedFuture(true));
 		when(apiClient.syncActiveFlipAsync(anyInt(), any(), anyInt(), anyInt(), anyInt(), any()))
 			.thenReturn(CompletableFuture.completedFuture(true));
@@ -466,7 +466,7 @@ public class GrandExchangeTrackerCharacterizationTest
 
 		// Observable: a zero-fill BUY cancel closes only the pending order on the backend,
 		// never the whole position, so filled stock of the same item stays pairable.
-		verify(apiClient, times(1)).dismissPendingBuyOrderAsync(eq(ITEM_A), any());
+		verify(apiClient, times(1)).dismissPendingBuyAsync(eq(ITEM_A), any());
 		verify(apiClient, never()).dismissActiveFlipAsync(anyInt(), any());
 
 		// The slot's offer is freed (zero-fill cancel path — store record is terminal).
@@ -818,7 +818,7 @@ public class GrandExchangeTrackerCharacterizationTest
 	{
 		return (int) org.mockito.Mockito.mockingDetails(apiClient).getInvocations().stream()
 			.filter(i -> i.getMethod().getName().equals("dismissActiveFlipAsync")
-				|| i.getMethod().getName().equals("dismissPendingBuyOrderAsync"))
+				|| i.getMethod().getName().equals("dismissPendingBuyAsync"))
 			.count();
 	}
 

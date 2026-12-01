@@ -135,44 +135,24 @@ public final class Endpoints
 		}
 
 		/**
-		 * Dismiss an active flip asynchronously
-		 */
-		public CompletableFuture<Boolean> dismissActiveFlipAsync(int itemId)
-		{
-			return dismissActiveFlipAsync(itemId, null);
-		}
-
-		/**
 		 * Dismiss an active flip asynchronously with RSN support
 		 */
 		public CompletableFuture<Boolean> dismissActiveFlipAsync(int itemId, String rsn)
 		{
-			Request.Builder requestBuilder =
-				request(transport, String.format("/transactions/active-flips/%d", itemId) + rsnParam("?", rsn)).delete();
-
-			return transport.executeAuthenticatedAsync(requestBuilder, jsonData ->
-			{
-				log.debug("Successfully dismissed active flip for item {}", itemId);
-				return true;
-			}).exceptionally(e ->
-			{
-				log.warn("Failed to dismiss active flip: {}", e.getMessage());
-				return false;
-			});
+			return dismiss(itemId, rsnParam("?", rsn));
 		}
 
-		/**
-		 * Close only the unfilled buy orders for an item, leaving filled stock that is
-		 * still waiting to be sold in the active flip.
-		 */
-		public CompletableFuture<Boolean> dismissPendingBuyOrderAsync(int itemId, String rsn)
+		public CompletableFuture<Boolean> dismissPendingBuyAsync(int itemId, String rsn)
 		{
-			Request.Builder requestBuilder = request(transport,
-				String.format("/transactions/active-flips/%d?pending_only=true", itemId) + rsnParam("&", rsn)).delete();
+			return dismiss(itemId, "?pending_only=true" + rsnParam("&", rsn));
+		}
 
-			return transport.executeAuthenticatedAsync(requestBuilder, jsonData -> true).exceptionally(e ->
+		private CompletableFuture<Boolean> dismiss(int itemId, String query)
+		{
+			return transport.executeAuthenticatedAsync(
+				request(transport, "/transactions/active-flips/" + itemId + query).delete(), r -> true).exceptionally(e ->
 			{
-				log.warn("Failed to dismiss pending buy order: {}", e.getMessage());
+				log.warn("Failed to dismiss active flip: {}", e.getMessage());
 				return false;
 			});
 		}
