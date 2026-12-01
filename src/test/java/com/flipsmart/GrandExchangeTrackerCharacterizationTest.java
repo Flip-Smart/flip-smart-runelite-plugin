@@ -22,6 +22,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -82,6 +83,8 @@ public class GrandExchangeTrackerCharacterizationTest
 		when(apiClient.recordTransactionAsync(any(TransactionRequest.class)))
 			.thenReturn(CompletableFuture.completedFuture(null));
 		when(apiClient.dismissActiveFlipAsync(anyInt(), any()))
+			.thenReturn(CompletableFuture.completedFuture(true));
+		when(apiClient.dismissPendingBuyAsync(anyInt(), any()))
 			.thenReturn(CompletableFuture.completedFuture(true));
 		when(apiClient.syncActiveFlipAsync(anyInt(), any(), anyInt(), anyInt(), anyInt(), any()))
 			.thenReturn(CompletableFuture.completedFuture(true));
@@ -461,8 +464,10 @@ public class GrandExchangeTrackerCharacterizationTest
 		ArgumentCaptor<TransactionRequest> captor = captureFills();
 		assertEquals("only the placement transaction is recorded", 0, captor.getValue().quantity);
 
-		// Observable: a zero-fill BUY cancel dismisses the active flip on the backend.
-		verify(apiClient, times(1)).dismissActiveFlipAsync(eq(ITEM_A), any());
+		// Observable: a zero-fill BUY cancel closes only the pending order on the backend,
+		// never the whole position, so filled stock of the same item stays pairable.
+		verify(apiClient, times(1)).dismissPendingBuyAsync(eq(ITEM_A), any());
+		verify(apiClient, never()).dismissActiveFlipAsync(anyInt(), any());
 
 		// The slot's offer is freed (zero-fill cancel path — store record is terminal).
 		assertNull("offer removed from slot on zero-fill cancel", store.bySlot(SLOT));
@@ -812,7 +817,8 @@ public class GrandExchangeTrackerCharacterizationTest
 	private int mockingDetailsDismissCount()
 	{
 		return (int) org.mockito.Mockito.mockingDetails(apiClient).getInvocations().stream()
-			.filter(i -> i.getMethod().getName().equals("dismissActiveFlipAsync"))
+			.filter(i -> i.getMethod().getName().equals("dismissActiveFlipAsync")
+				|| i.getMethod().getName().equals("dismissPendingBuyAsync"))
 			.count();
 	}
 

@@ -312,14 +312,14 @@ public class FlipSmartApiClient
 		return activeFlips.getActiveFlipsAsync();
 	}
 
-	public CompletableFuture<Boolean> dismissActiveFlipAsync(int itemId)
-	{
-		return activeFlips.dismissActiveFlipAsync(itemId);
-	}
-
 	public CompletableFuture<Boolean> dismissActiveFlipAsync(int itemId, String rsn)
 	{
 		return activeFlips.dismissActiveFlipAsync(itemId, rsn);
+	}
+
+	public CompletableFuture<Boolean> dismissPendingBuyAsync(int itemId, String rsn)
+	{
+		return activeFlips.dismissPendingBuyAsync(itemId, rsn);
 	}
 
 	public CompletableFuture<Boolean> cleanupStaleFlipsAsync(java.util.Set<Integer> activeItemIds, String rsn)
