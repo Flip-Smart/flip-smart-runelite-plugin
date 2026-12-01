@@ -326,8 +326,8 @@ public class GrandExchangeTracker
 
 		if (ctx.isBuy)
 		{
-			log.debug("Dismissing active flip for {} - buy order cancelled with 0 fills", ctx.itemName);
-			apiClient.dismissActiveFlipAsync(ctx.itemId, getRsn().orElse(null));
+			log.debug("Dismissing pending buy order for {} - cancelled with 0 fills", ctx.itemName);
+			apiClient.dismissPendingBuyOrderAsync(ctx.itemId, getRsn().orElse(null));
 			fireActiveFlipsRefresh();
 		}
 	}

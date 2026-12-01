@@ -162,6 +162,22 @@ public final class Endpoints
 		}
 
 		/**
+		 * Close only the unfilled buy orders for an item, leaving filled stock that is
+		 * still waiting to be sold in the active flip.
+		 */
+		public CompletableFuture<Boolean> dismissPendingBuyOrderAsync(int itemId, String rsn)
+		{
+			Request.Builder requestBuilder = request(transport,
+				String.format("/transactions/active-flips/%d?pending_only=true", itemId) + rsnParam("&", rsn)).delete();
+
+			return transport.executeAuthenticatedAsync(requestBuilder, jsonData -> true).exceptionally(e ->
+			{
+				log.warn("Failed to dismiss pending buy order: {}", e.getMessage());
+				return false;
+			});
+		}
+
+		/**
 		 * Clean up stale active flips that are no longer being tracked.
 		 */
 		public CompletableFuture<Boolean> cleanupStaleFlipsAsync(Set<Integer> activeItemIds, String rsn)
