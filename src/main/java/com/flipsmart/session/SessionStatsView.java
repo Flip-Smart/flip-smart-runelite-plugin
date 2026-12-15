@@ -43,6 +43,8 @@ public final class SessionStatsView
 	private final JPanel component = new JPanel();
 	private final JPanel body = new JPanel();
 	private final JLabel toggleArrow = new JLabel(ARROW_EXPANDED, SwingConstants.RIGHT);
+	@Getter
+	private final JLabel resetControl = new JLabel("Reset");
 	private final JLabel sessionProfitValue = new JLabel();
 	private final JLabel sessionDurationValue = new JLabel();
 	private final JLabel realisedRateValue = new JLabel();
@@ -52,6 +54,8 @@ public final class SessionStatsView
 	private boolean collapsed;
 	@Setter
 	private Consumer<Boolean> toggleListener;
+	@Setter
+	private Runnable resetListener;
 
 	public SessionStatsView()
 	{
@@ -82,8 +86,26 @@ public final class SessionStatsView
 		toggleArrow.setForeground(Color.LIGHT_GRAY);
 		toggleArrow.setFont(ARROW_FONT);
 
+		resetControl.setForeground(Color.GRAY);
+		resetControl.setToolTipText("Reset session stats");
+		resetControl.addMouseListener(new MouseAdapter()
+		{
+			@Override
+			public void mousePressed(MouseEvent e)
+			{
+				if (resetListener != null)
+				{
+					resetListener.run();
+				}
+			}
+		});
+
+		JPanel actions = CardWidgets.panel(new BorderLayout(8, 0), ColorScheme.DARKER_GRAY_COLOR);
+		actions.add(resetControl, BorderLayout.WEST);
+		actions.add(toggleArrow, BorderLayout.EAST);
+
 		header.add(title, BorderLayout.WEST);
-		header.add(toggleArrow, BorderLayout.EAST);
+		header.add(actions, BorderLayout.EAST);
 		header.addMouseListener(new MouseAdapter()
 		{
 			@Override
@@ -107,8 +129,6 @@ public final class SessionStatsView
 		return row;
 	}
 
-
-
 	/** Apply a collapsed state (e.g. restoring a persisted preference) without notifying the listener. */
 	public void setCollapsed(boolean value)
 	{
@@ -129,6 +149,7 @@ public final class SessionStatsView
 	private void applyCollapsed()
 	{
 		body.setVisible(!collapsed);
+		resetControl.setVisible(!collapsed);
 		toggleArrow.setText(collapsed ? ARROW_COLLAPSED : ARROW_EXPANDED);
 		component.revalidate();
 		component.repaint();
