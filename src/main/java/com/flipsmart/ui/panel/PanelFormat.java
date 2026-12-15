@@ -49,6 +49,27 @@ public final class PanelFormat
 	}
 
 	/**
+	 * Buy limit for an item-analysis row: "?" while unknown, "None" when the item has no GE limit.
+	 */
+	public static String formatBuyLimit(boolean analysisLoaded, Integer buyLimit)
+	{
+		if (!analysisLoaded)
+		{
+			return "?";
+		}
+		return buyLimit != null && buyLimit > 0 ? formatGP(buyLimit) : "None";
+	}
+
+	/**
+	 * Flip Finder quantity line, e.g. "Qty: 500 (Limit: 1000)" or "Qty: 500 (No limit)".
+	 */
+	public static String formatQuantityLine(int quantity, Integer buyLimit, Boolean hasBuyLimit)
+	{
+		boolean noLimit = Boolean.FALSE.equals(hasBuyLimit) || buyLimit == null || buyLimit <= 0;
+		return String.format("Qty: %d (%s)", quantity, noLimit ? "No limit" : "Limit: " + buyLimit);
+	}
+
+	/**
 	 * Format GP amount with commas for exact input (e.g., "1,234,567")
 	 */
 	public static String formatGPExact(long amount)
