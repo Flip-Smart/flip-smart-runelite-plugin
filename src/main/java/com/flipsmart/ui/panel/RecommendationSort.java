@@ -8,9 +8,8 @@ public enum RecommendationSort
 {
 	RANK("Rank", (a, b) -> 0),
 	PROFIT("Profit", Comparator.comparingLong(FlipRecommendation::getPotentialProfit).reversed()),
-	VOLUME("Volume", Comparator.comparingInt(FlipRecommendation::getDailyVolume).reversed()),
-	ALPHABETICAL("A-Z", Comparator.comparing(
-		r -> r.getItemName() == null ? "" : r.getItemName(), String.CASE_INSENSITIVE_ORDER));
+	MARGIN("Margin", Comparator.comparingLong((FlipRecommendation r) -> r.getMargin() - r.getGeTax()).reversed()),
+	VOLUME("Volume", Comparator.comparingInt(FlipRecommendation::getDailyVolume).reversed());
 
 	@Getter
 	private final String label;
