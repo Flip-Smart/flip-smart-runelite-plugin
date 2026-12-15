@@ -2863,6 +2863,7 @@ public class FlipFinderPanel extends PluginPanel
 		rec.setRecommendedSellPrice(item.getSellPrice() != null ? item.getSellPrice() : 0);
 		rec.setRecommendedQuantity(quantity);
 		rec.setBuyLimit(quantity);
+		rec.setHasBuyLimit(item.getHasBuyLimit());
 		rec.setDailyVolume(item.getVolume());
 		rec.setPotentialProfit(item.getProfit());
 		rec.setRiskScore(item.getRiskScore());

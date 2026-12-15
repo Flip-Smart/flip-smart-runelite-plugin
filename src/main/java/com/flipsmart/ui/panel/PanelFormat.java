@@ -61,7 +61,7 @@ public final class PanelFormat
 	}
 
 	/**
-	 * Flip Finder quantity line, e.g. "Qty: 500 (Limit: 1,000)" or "Qty: 500 (No limit)".
+	 * Flip Finder quantity line, e.g. "Qty: 500 (Limit: 1000)" or "Qty: 500 (No limit)".
 	 */
 	public static String formatQuantityLine(int quantity, Integer buyLimit, Boolean hasBuyLimit)
 	{
