@@ -197,6 +197,7 @@ public class FlipFinderPanel extends PluginPanel
 	private final SessionStatsView sessionStatsView = new SessionStatsView();
 	private Timer sessionStatsTimer;
 	private SessionStats.ProfitBase sessionProfitBase = SessionStats.ProfitBase.EMPTY;
+	private Long lastRecommendationCashStack;
 	private final transient FlipSmartPlugin plugin;  // Reference to plugin to store recommended prices
 	
 	// Scroll panes for preserving scroll position during refresh
@@ -627,6 +628,7 @@ public class FlipFinderPanel extends PluginPanel
 		sessionStatsView.setCollapsed(config.sessionStatsCollapsed());
 		sessionStatsView.setToggleListener(collapsed ->
 			configManager.setConfiguration(CONFIG_GROUP, CONFIG_KEY_SESSION_STATS_COLLAPSED, collapsed));
+		sessionStatsView.setResetListener(this::confirmResetSessionStats);
 		updateCashstackOverrideIndicator();
 
 		// Recommended flips list container
@@ -757,10 +759,7 @@ public class FlipFinderPanel extends PluginPanel
 			}
 			else if (selectedIndex == TAB_RECOMMENDED && !currentRecommendations.isEmpty())
 			{
-				// Switched back to Recommended tab, restore original status
-				FlipFinderResponse response = new FlipFinderResponse();
-				response.setRecommendations(currentRecommendations);
-				updateStatusLabel(response);
+				showRecommendedStatus(countDisplayed(currentRecommendations));
 			}
 		});
 
@@ -1669,6 +1668,7 @@ public class FlipFinderPanel extends PluginPanel
 		displayedSellPrices.clear();
 		SwingUtilities.invokeLater(() ->
 		{
+			lastRecommendationCashStack = null;
 			sessionClocks.update(isHardcoreWorld(), plugin.isLoggedIntoRunescape(), System.currentTimeMillis());
 			sessionProfitBase = SessionStats.ProfitBase.EMPTY;
 			renderSessionStats();
@@ -1728,6 +1728,7 @@ public class FlipFinderPanel extends PluginPanel
 
 			currentRecommendations.clear();
 			currentRecommendations.addAll(response.getRecommendations());
+			lastRecommendationCashStack = response.getCashStack();
 
 			// Store recommended sell prices in the plugin for transaction tracking
 			for (FlipRecommendation rec : response.getRecommendations())
@@ -2302,6 +2303,15 @@ public class FlipFinderPanel extends PluginPanel
 	 */
 	private void updateStatusLabel(FlipFinderResponse response)
 	{
+		showRecommendedStatus(countDisplayed(response.getRecommendations()));
+	}
+
+	/**
+	 * Write the Recommended header: style and suggestion count, with the cash stack on its own
+	 * line so the panel's fixed width can't truncate it.
+	 */
+	private void showRecommendedStatus(int count)
+	{
 		// The status label is shared across tabs; only write the Recommended header while that tab is
 		// selected so a background recommendation refresh can't overwrite the Active Flips header.
 		if (tabbedPane.getSelectedIndex() != TAB_RECOMMENDED)
@@ -2310,21 +2320,38 @@ public class FlipFinderPanel extends PluginPanel
 		}
 		FlipSmartConfig.FlipStyle selectedStyle = (FlipSmartConfig.FlipStyle) flipStyleDropdown.getSelectedItem();
 		String flipStyleText = selectedStyle != null ? selectedStyle.toString() : "Balanced";
-		int count = countDisplayed(response.getRecommendations());
 		String itemWord = count == 1 ? "suggestion" : "suggestions";
+		String summary = String.format("%s | %d %s", flipStyleText, count, itemWord);
 
-		if (response.getCashStack() != null)
+		boolean overrideShown = config.cashstackOverrideEnabled()
+			&& GpUtils.parseGp(config.cashstackOverrideAmount()).isPresent();
+		statusLabel.setText(recommendedStatusText(summary, lastRecommendationCashStack, overrideShown));
+	}
+
+	static String recommendedStatusText(String summary, Long cashStack, boolean overrideShown)
+	{
+		if (cashStack == null || overrideShown)
 		{
-			statusLabel.setText(String.format("%s | %d %s | Cash: %s",
-				flipStyleText,
-				count,
-				itemWord,
-				PanelFormat.formatGP(response.getCashStack())));
+			return summary;
 		}
-		else
+		return "<html>" + summary + "<br>Cash stack: " + GpUtils.formatGPExact(cashStack) + " gp</html>";
+	}
+
+	private void confirmResetSessionStats()
+	{
+		int result = JOptionPane.showConfirmDialog(
+			this,
+			"Reset session stats? Profit, duration and GP/hour start again from now.",
+			"Reset Session Stats",
+			JOptionPane.YES_NO_OPTION,
+			JOptionPane.QUESTION_MESSAGE
+		);
+		if (result != JOptionPane.YES_OPTION)
 		{
-			statusLabel.setText(String.format("%s | %d %s", flipStyleText, count, itemWord));
+			return;
 		}
+		sessionClocks.resetCurrent(isHardcoreWorld(), System.currentTimeMillis());
+		recomputeSessionProfitBase();
 	}
 
 	/**
@@ -2447,14 +2474,7 @@ public class FlipFinderPanel extends PluginPanel
 			{
 				// Only touch the shared status label while the Recommended tab is selected, so a
 				// slot-change during Auto doesn't overwrite the Active Flips header.
-				if (tabbedPane.getSelectedIndex() == TAB_RECOMMENDED)
-				{
-					int count = countDisplayed(currentRecommendations);
-					String itemWord = count == 1 ? "suggestion" : "suggestions";
-					FlipSmartConfig.FlipStyle selectedStyle = (FlipSmartConfig.FlipStyle) flipStyleDropdown.getSelectedItem();
-					String flipStyleText = selectedStyle != null ? selectedStyle.toString() : "Balanced";
-					statusLabel.setText(String.format("%s | %d %s", flipStyleText, count, itemWord));
-				}
+				showRecommendedStatus(countDisplayed(currentRecommendations));
 
 				populateRecommendations(new ArrayList<>(currentRecommendations));
 				subscribeLabel.setVisible(!plugin.isPremium());

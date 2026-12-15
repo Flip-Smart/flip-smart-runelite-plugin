@@ -9,7 +9,7 @@ package com.flipsmart.session;
  */
 public final class SessionClock
 {
-	private final long sessionStartMs;
+	private long sessionStartMs;
 	private long accumulatedActiveMs;
 	private boolean loggedIn;
 	private long loginStartMs;
@@ -22,6 +22,14 @@ public final class SessionClock
 	public long startMs()
 	{
 		return sessionStartMs;
+	}
+
+	/** Restart the session from {@code nowMs}, keeping the current login state. */
+	public void reset(long nowMs)
+	{
+		sessionStartMs = nowMs;
+		accumulatedActiveMs = 0L;
+		loginStartMs = nowMs;
 	}
 
 	public void update(boolean loggedIn, long nowMs)

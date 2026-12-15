@@ -28,6 +28,12 @@ public final class EconomySessionClocks
 		return hardcore;
 	}
 
+	/** Restart the current economy's session from now; the other economy is untouched. */
+	public synchronized void resetCurrent(boolean hardcoreWorld, long nowMs)
+	{
+		current(hardcoreWorld, nowMs).reset(nowMs);
+	}
+
 	/** Advance the current economy's clock and pause the other one. */
 	public synchronized void update(boolean hardcoreWorld, boolean loggedIn, long nowMs)
 	{

@@ -40,4 +40,21 @@ public class EconomySessionClocksTest
 		assertNotSame(hardcore, clocks.current(false, 90 * MIN));
 		assertEquals(0, clocks.current(false, 90 * MIN).startMs());
 	}
+
+	@Test
+	public void resetClearsOnlyTheCurrentEconomy()
+	{
+		EconomySessionClocks clocks = new EconomySessionClocks(0);
+		clocks.update(false, true, 0);
+		clocks.update(false, true, 10 * MIN);
+		clocks.update(true, true, 10 * MIN);
+		clocks.update(true, true, 25 * MIN);
+
+		clocks.resetCurrent(true, 25 * MIN);
+
+		assertEquals(25 * MIN, clocks.current(true, 30 * MIN).startMs());
+		assertEquals(5 * MIN, clocks.current(true, 30 * MIN).activeMs(30 * MIN));
+		assertEquals("main session untouched", 0, clocks.current(false, 30 * MIN).startMs());
+		assertEquals(10 * MIN, clocks.current(false, 30 * MIN).activeMs(30 * MIN));
+	}
 }
