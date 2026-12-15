@@ -2119,14 +2119,14 @@ public class FlipFinderPanel extends PluginPanel
 	private <T extends Enum<T>> JPanel buildSortRow(T[] sorts, Function<T, String> label,
 		Consumer<T> onSelect, Map<T, JLabel> tabs, Runnable applyStyles)
 	{
-		JPanel row = CardWidgets.panel(new FlowLayout(FlowLayout.LEFT, 6, 4), ColorScheme.DARKER_GRAY_COLOR);
+		JPanel row = CardWidgets.panel(new FlowLayout(FlowLayout.LEFT, 5, 4), ColorScheme.DARKER_GRAY_COLOR);
 		row.setBorder(new EmptyBorder(0, 4, 0, 0));
 
 		JLabel sortByLabel = CardWidgets.label("Sort:", COLOR_TEXT_DIM_GRAY, new Font(FONT_ARIAL, Font.ITALIC, 10));
 		row.add(sortByLabel);
 
 		Font tabFont = new Font(FONT_ARIAL, Font.BOLD, 11);
-		EmptyBorder tabBorder = new EmptyBorder(2, 7, 2, 7);
+		EmptyBorder tabBorder = new EmptyBorder(2, 5, 2, 5);
 		Cursor handCursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR);
 		for (T sort : sorts)
 		{
