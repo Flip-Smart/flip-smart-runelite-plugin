@@ -2915,8 +2915,8 @@ public class FlipFinderPanel extends PluginPanel
 		JLabel priceLabel = CardWidgets.label(PanelFormat.buySellHtml(displayBuyPrice, displaySellPrice), Color.WHITE, FONT_PLAIN_12);
 
 		// Quantity
-		JLabel quantityLabel = new JLabel(String.format("Qty: %d (Limit: %d)",
-			rec.getRecommendedQuantity(), rec.getBuyLimit()));
+		JLabel quantityLabel = new JLabel(PanelFormat.formatQuantityLine(
+			rec.getRecommendedQuantity(), rec.getBuyLimit(), rec.getHasBuyLimit()));
 		quantityLabel.setForeground(new Color(200, 200, 255));
 		quantityLabel.setFont(FONT_PLAIN_12);
 
@@ -4167,8 +4167,7 @@ public class FlipFinderPanel extends PluginPanel
 				Long flipSellPrice = resolveSmartSellPrice(flip, high, plugin.getSession());
 				applySmartSellSideEffects(flip, panels, flipSellPrice);
 
-				rows.set(CardRow.BUY_LIMIT, 
-					"Buy limit: " + (buyLimit != null ? PanelFormat.formatGP(buyLimit) : "?"));
+				rows.set(CardRow.BUY_LIMIT, "Buy limit: " + PanelFormat.formatBuyLimit(analysis != null, buyLimit));
 
 				if (hasValidMarketPrices(high, low))
 				{
@@ -4423,7 +4422,7 @@ public class FlipFinderPanel extends PluginPanel
 					}
 				}
 
-				rows.set(CardRow.BUY_LIMIT, "Buy limit: " + (buyLimit != null ? PanelFormat.formatGP(buyLimit) : "?"));
+				rows.set(CardRow.BUY_LIMIT, "Buy limit: " + PanelFormat.formatBuyLimit(analysis != null, buyLimit));
 
 				if (high != null && high > 0 && low != null && low > 0)
 				{
