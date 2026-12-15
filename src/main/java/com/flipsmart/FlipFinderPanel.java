@@ -1668,6 +1668,7 @@ public class FlipFinderPanel extends PluginPanel
 		displayedSellPrices.clear();
 		SwingUtilities.invokeLater(() ->
 		{
+			lastRecommendationCashStack = null;
 			sessionClocks.update(isHardcoreWorld(), plugin.isLoggedIntoRunescape(), System.currentTimeMillis());
 			sessionProfitBase = SessionStats.ProfitBase.EMPTY;
 			renderSessionStats();
@@ -1727,6 +1728,7 @@ public class FlipFinderPanel extends PluginPanel
 
 			currentRecommendations.clear();
 			currentRecommendations.addAll(response.getRecommendations());
+			lastRecommendationCashStack = response.getCashStack();
 
 			// Store recommended sell prices in the plugin for transaction tracking
 			for (FlipRecommendation rec : response.getRecommendations())
@@ -2301,7 +2303,6 @@ public class FlipFinderPanel extends PluginPanel
 	 */
 	private void updateStatusLabel(FlipFinderResponse response)
 	{
-		lastRecommendationCashStack = response.getCashStack();
 		showRecommendedStatus(countDisplayed(response.getRecommendations()));
 	}
 
@@ -2324,13 +2325,16 @@ public class FlipFinderPanel extends PluginPanel
 
 		boolean overrideShown = config.cashstackOverrideEnabled()
 			&& GpUtils.parseGp(config.cashstackOverrideAmount()).isPresent();
-		if (lastRecommendationCashStack == null || overrideShown)
+		statusLabel.setText(recommendedStatusText(summary, lastRecommendationCashStack, overrideShown));
+	}
+
+	static String recommendedStatusText(String summary, Long cashStack, boolean overrideShown)
+	{
+		if (cashStack == null || overrideShown)
 		{
-			statusLabel.setText(summary);
-			return;
+			return summary;
 		}
-		statusLabel.setText("<html>" + summary + "<br>Cash stack: "
-			+ GpUtils.formatGPExact(lastRecommendationCashStack) + " gp</html>");
+		return "<html>" + summary + "<br>Cash stack: " + GpUtils.formatGPExact(cashStack) + " gp</html>";
 	}
 
 	private void confirmResetSessionStats()
