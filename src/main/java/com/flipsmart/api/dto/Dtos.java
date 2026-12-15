@@ -315,6 +315,9 @@ public final class Dtos
 		@SerializedName("buy_limit")
 		private Integer buyLimit;
 
+		@SerializedName("has_buy_limit")
+		private Boolean hasBuyLimit;
+
 		private long margin;
 
 		private long profit;

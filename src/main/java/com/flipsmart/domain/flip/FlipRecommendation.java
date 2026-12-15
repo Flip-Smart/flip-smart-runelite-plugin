@@ -17,6 +17,9 @@ public class FlipRecommendation
 	@SerializedName("buy_limit")
 	private Integer buyLimit;
 
+	@SerializedName("has_buy_limit")
+	private Boolean hasBuyLimit;
+
 	// Instant prices (reference only)
 	@SerializedName("instant_buy_price")
 	private long instantBuyPrice;
