@@ -61,10 +61,8 @@ public class ActiveFlipTracker
 
 
 	/**
-	 * Mark an item as sold - removes it from the collected tracking.
-	 * Called when a sell transaction is recorded.
-	 * Also checks if inventory is empty AND no active GE sell slot for this item,
-	 * then auto-closes the active flip.
+	 * Mark an item as sold - removes it from the collected tracking. Never closes the flip:
+	 * inventory and GE slots can't see the bank, so the backend closes it as sells pair.
 	 */
 	public void markItemSold(int itemId)
 	{
@@ -72,82 +70,6 @@ public class ActiveFlipTracker
 		{
 			log.debug("Removed item {} from collected tracking (sold)", itemId);
 		}
-
-		if (offerStore.hasActiveSellOfferForItem(itemId))
-		{
-			log.debug("Item {} still has active sell slot, keeping flip open", itemId);
-			return;
-		}
-
-		tryAutoCloseFlip(itemId);
-	}
-
-	/**
-	 * Dismiss an active flip on the backend.
-	 * Used by other services when they determine a flip is complete.
-	 */
-	public void dismissFlip(int itemId)
-	{
-		apiClient.dismissActiveFlipAsync(itemId, getRsnSafe().orElse(null)).thenAccept(success ->
-		{
-			if (Boolean.TRUE.equals(success))
-			{
-				log.debug("Dismissed active flip for item {}", itemId);
-				if (onPanelRefreshNeeded != null)
-				{
-					SwingUtilities.invokeLater(onPanelRefreshNeeded);
-				}
-			}
-		});
-	}
-
-	/**
-	 * Attempt to auto-close a flip if inventory is empty.
-	 */
-	private void tryAutoCloseFlip(int itemId)
-	{
-		int inventoryCount = getInventoryCountForItem(itemId);
-		if (inventoryCount > 0)
-		{
-			return;
-		}
-		// The store can be transiently empty; read the client GE state directly so we never
-		// delete a flip whose offer is still live in a slot.
-		if (hasLiveGeOfferForItem(itemId))
-		{
-			return;
-		}
-
-		log.debug("Inventory empty and no active sell slot for item {}, auto-closing active flip", itemId);
-		apiClient.dismissActiveFlipAsync(itemId, getRsnSafe().orElse(null)).thenAccept(success ->
-		{
-			if (Boolean.TRUE.equals(success))
-			{
-				log.debug("Successfully auto-closed active flip for item {} (no items remaining)", itemId);
-				if (onPanelRefreshNeeded != null)
-				{
-					SwingUtilities.invokeLater(onPanelRefreshNeeded);
-				}
-			}
-		});
-	}
-
-	private boolean hasLiveGeOfferForItem(int itemId)
-	{
-		GrandExchangeOffer[] offers = client.getGrandExchangeOffers();
-		if (offers == null)
-		{
-			return false;
-		}
-		for (GrandExchangeOffer offer : offers)
-		{
-			if (offer != null && offer.getState() != GrandExchangeOfferState.EMPTY
-				&& offer.getItemId() == itemId)
-			{
-				return true;
-			}
-		}
-		return false;
 	}
 
 	/**

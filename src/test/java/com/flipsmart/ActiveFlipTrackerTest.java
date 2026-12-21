@@ -74,13 +74,13 @@ public class ActiveFlipTrackerTest
 	}
 
 	@Test
-	public void markItemSold_itemGoneEverywhere_dismisses()
+	public void markItemSold_nothingVisible_neverDismisses()
 	{
 		when(client.getGrandExchangeOffers()).thenReturn(new GrandExchangeOffer[]{});
 
 		tracker.markItemSold(1234);
 
-		verify(apiClient, times(1)).dismissActiveFlipAsync(anyInt(), any());
+		verify(apiClient, never()).dismissActiveFlipAsync(anyInt(), any());
 	}
 
 	private void activeFlipOnBackend(int itemId, int quantity)
