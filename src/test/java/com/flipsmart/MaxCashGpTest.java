@@ -223,7 +223,9 @@ public class MaxCashGpTest
 
 		ActiveFlip flip = new ActiveFlip();
 		flip.setAverageBuyPrice(PRICE_3B);
-		assertEquals(Long.valueOf(min), SmartSellPricer.calculateSmartSellPrice(flip, SELL_3_1B + 100_000_000L));
+		long market = SELL_3_1B + 100_000_000L;
+		assertEquals("a market above breakeven is listed at the market, not at breakeven",
+			Long.valueOf(market), SmartSellPricer.calculateSmartSellPrice(flip, market));
 	}
 
 	// ---- profit calc sites ----

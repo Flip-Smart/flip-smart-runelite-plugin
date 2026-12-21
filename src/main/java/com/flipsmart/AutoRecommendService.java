@@ -524,7 +524,7 @@ public class AutoRecommendService
 			if (setupScreenOpen && knownPrice != null && knownPrice > 0)
 			{
 				int qty = resolveRepriceQuantity(itemId);
-				FocusedFlip focus = FocusedFlip.forSell(itemId, itemName, knownPrice, qty, config.priceOffset());
+				FocusedFlip focus = FocusedFlip.forSell(itemId, itemName, knownPrice, qty, config.priceOffset(), sellBasis(itemId, qty));
 				invokeFocusCallback(focus);
 				updateStatus(String.format(MSG_SELL_FORMAT, itemName, GpUtils.formatGPWithSuffix(knownPrice)));
 				return SellFocusResult.FOCUSED;
@@ -571,7 +571,7 @@ public class AutoRecommendService
 		}
 
 		int priceOffset = config.priceOffset();
-		FocusedFlip focus = FocusedFlip.forSell(itemId, itemName, sellPrice, collectedQty, priceOffset);
+		FocusedFlip focus = FocusedFlip.forSell(itemId, itemName, sellPrice, collectedQty, priceOffset, sellBasis(itemId, collectedQty));
 
 		invokeFocusCallback(focus);
 		updateStatus(String.format(MSG_SELL_FORMAT, itemName, GpUtils.formatGPWithSuffix(sellPrice)));
@@ -2396,6 +2396,16 @@ public class AutoRecommendService
 		}
 	}
 
+	private long sellBasis(int itemId, int quantity)
+	{
+		Long cost = adjustments.getBuyPrice(itemId);
+		if (cost == null || cost <= 0)
+		{
+			cost = plugin.getRecordedBuyCost(itemId, quantity);
+		}
+		return cost == null ? 0 : cost;
+	}
+
 	long resolveSellCostBasis(OfferRecord offer)
 	{
 		int itemId = offer.getItemId();
@@ -2686,7 +2696,8 @@ public class AutoRecommendService
 			itemName,
 			sellPrice,
 			sellQuantity,
-			priceOffset
+			priceOffset,
+			sellBasis(itemId, sellQuantity)
 		);
 
 		invokeFocusCallback(focus);
@@ -2719,7 +2730,8 @@ public class AutoRecommendService
 					itemName,
 					sellPrice,
 					sellQuantity,
-					priceOffset
+					priceOffset,
+					sellBasis(sellableItemId, sellQuantity)
 				);
 
 				focusedCollectedItemId = sellableItemId;

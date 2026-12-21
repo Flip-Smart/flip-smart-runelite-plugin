@@ -97,6 +97,8 @@ public class GrandExchangeTracker
 	@Setter
 	private IntFunction<Long> displayedSellPriceProvider;
 	@Setter
+	private IntFunction<Long> marketHighProvider;
+	@Setter
 	private BiConsumer<Integer, Runnable> oneShotScheduler;
 	// Cost basis straight from the offer store, so a manual exit can be priced without
 	// the backend's slot-capped active-flips list.
@@ -914,7 +916,8 @@ public class GrandExchangeTracker
 		Long sellPrice = ManualSellFocus.resolveSellPrice(
 			displayedSellPriceProvider != null ? displayedSellPriceProvider.apply(itemId) : null,
 			session != null ? session.getRecommendedPrice(itemId) : null,
-			basis != null ? basis.avgBuyPrice : 0);
+			basis != null ? basis.avgBuyPrice : 0,
+			marketHigh(itemId));
 		if (sellPrice == null)
 		{
 			return false;
@@ -923,7 +926,7 @@ public class GrandExchangeTracker
 		String itemName = basis != null && basis.itemName != null
 			? basis.itemName : ItemUtils.getItemName(itemManager, itemId);
 		FocusedFlip focus = FocusedFlip.forSell(itemId, itemName, sellPrice, inventoryCount,
-			config != null ? config.priceOffset() : 0);
+			config != null ? config.priceOffset() : 0, basis != null ? basis.avgBuyPrice : 0);
 		if (onFocusChanged != null)
 		{
 			SwingUtilities.invokeLater(() -> onFocusChanged.accept(focus));
@@ -1119,6 +1122,11 @@ public class GrandExchangeTracker
 		return Math.min(apiQuantity, inventoryCount);
 	}
 
+	private Long marketHigh(int itemId)
+	{
+		return marketHighProvider != null ? marketHighProvider.apply(itemId) : null;
+	}
+
 	private boolean setFocusForSell(ActiveFlip flip, int inventoryFallbackCount)
 	{
 		long sellPrice;
@@ -1138,7 +1146,7 @@ public class GrandExchangeTracker
 		}
 		else
 		{
-			sellPrice = SmartSellPricer.calculateMinProfitableSellPrice(flip.getAverageBuyPrice());
+			sellPrice = SmartSellPricer.basisFallbackPrice(flip.getAverageBuyPrice(), marketHigh(flip.getItemId()));
 			if (sellPrice <= 0)
 			{
 				log.warn("No cost basis or target for {} — leaving Flip Assist unfocused", flip.getItemName());
@@ -1156,7 +1164,8 @@ public class GrandExchangeTracker
 			flip.getItemName(),
 			sellPrice,
 			sellQuantity,
-			priceOffset
+			priceOffset,
+			flip.getAverageBuyPrice()
 		);
 
 		if (onFocusChanged != null)

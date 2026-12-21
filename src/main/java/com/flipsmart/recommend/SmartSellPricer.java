@@ -77,9 +77,24 @@ public final class SmartSellPricer
 		}
 		if (atLeast(currentMarketPrice, minProfitablePrice))
 		{
-			return minProfitablePrice;
+			return currentMarketPrice;
 		}
 		return isPositive(recommended) ? recommended : minProfitablePrice;
+	}
+
+	/**
+	 * Last-resort sell price from the cost basis alone: the live instant-buy price when it clears
+	 * breakeven, so a winning position is never priced at breakeven; otherwise the minimum
+	 * profitable price. {@code 0} when the basis is unknown.
+	 */
+	public static long basisFallbackPrice(long buyPrice, Long marketHigh)
+	{
+		long minProfitable = calculateMinProfitableSellPrice(buyPrice);
+		if (minProfitable > 0 && atLeast(marketHigh, minProfitable))
+		{
+			return marketHigh;
+		}
+		return minProfitable;
 	}
 
 	private static boolean isPositive(Long value)

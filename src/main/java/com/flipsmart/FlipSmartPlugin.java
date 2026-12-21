@@ -778,6 +778,12 @@ public class FlipSmartPlugin extends Plugin
 		return apiClient.getWikiPrice(itemId);
 	}
 
+	public Long getMarketHigh(int itemId)
+	{
+		WikiPrice price = getWikiPrice(itemId);
+		return price != null && price.instaBuy > 0 ? price.instaBuy : null;
+	}
+
 	/**
 	 * Trigger a refresh of wiki prices if needed
 	 */

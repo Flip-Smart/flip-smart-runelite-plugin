@@ -3676,7 +3676,8 @@ public class FlipFinderPanel extends PluginPanel
 				flip.getItemName(),
 				cachedSellPrice,
 				sellQuantityFor(flip),
-				priceOffset
+				priceOffset,
+				flip.getAverageBuyPrice()
 			);
 			updateFocus(newFocus, panel);
 		}
@@ -3716,7 +3717,8 @@ public class FlipFinderPanel extends PluginPanel
 					flip.getItemName(),
 					sellPrice,
 					sellQuantityFor(flip),
-					priceOffset
+					priceOffset,
+					flip.getAverageBuyPrice()
 				);
 				
 				SwingUtilities.invokeLater(() -> updateFocus(newFocus, panel));
@@ -3741,7 +3743,8 @@ public class FlipFinderPanel extends PluginPanel
 			pending.itemName,
 			sellPrice,
 			pending.quantityFilled > 0 ? pending.quantityFilled : pending.quantity,
-			priceOffset
+			priceOffset,
+			pending.pricePerItem
 		);
 		
 		updateFocus(newFocus, panel);
@@ -4281,7 +4284,7 @@ public class FlipFinderPanel extends PluginPanel
 
 		FocusedFlip updatedFocus = FocusedFlip.forSell(
 			flip.getItemId(), flip.getItemName(), smartSellPrice,
-			sellQuantityFor(flip), config.priceOffset());
+			sellQuantityFor(flip), config.priceOffset(), flip.getAverageBuyPrice());
 		// Re-pushing an unchanged focus clears the overlay's active prompt and re-writes
 		// the GE search varp, so a periodic refresh must not do it.
 		if (updatedFocus.equals(currentFocus))

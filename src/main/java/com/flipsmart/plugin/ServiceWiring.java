@@ -222,6 +222,7 @@ public class ServiceWiring
 		grandExchangeTracker.setOnFocusClear(plugin::handleGETrackerFocusClear);
 		grandExchangeTracker.setOnOrderSubmitted(plugin::handleOrderSubmittedForSourcing);
 		grandExchangeTracker.setDisplayedSellPriceProvider(itemId -> plugin.getFlipFinderPanel() != null ? plugin.getFlipFinderPanel().getDisplayedSellPrice(itemId) : null);
+		grandExchangeTracker.setMarketHighProvider(plugin::getMarketHigh);
 		grandExchangeTracker.setOneShotScheduler(plugin::scheduleOneShot);
 		grandExchangeTracker.setBuyBasisProvider(plugin::buyBasisForItem);
 
