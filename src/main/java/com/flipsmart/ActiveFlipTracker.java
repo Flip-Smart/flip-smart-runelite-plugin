@@ -300,17 +300,14 @@ public class ActiveFlipTracker
 			return;
 		}
 
-		if (actualQty == 0)
+		if (actualQty < activeFlipQty)
 		{
-			// Backend now soft-deletes via 30-day grace (#602); the plugin no longer
-			// dismisses here. GE state may not yet be loaded 17s post-login, and a
-			// hard dismiss races offline-collect items that have not yet repopulated.
-			log.debug("No items found for {} during validation - leaving for backend grace period",
-				flip.getItemName());
+			// Inventory + GE slots can't see the bank, so a lower count is not proof of a sale.
+			log.debug("Fewer {} visible ({} of {}) - not syncing down", flip.getItemName(), actualQty, activeFlipQty);
 			return;
 		}
 
-		int difference = Math.abs(activeFlipQty - actualQty);
+		int difference = actualQty - activeFlipQty;
 		boolean significantDifference = difference >= 10 || (activeFlipQty > 0 && difference > activeFlipQty * 0.1);
 
 		if (!significantDifference)
@@ -319,11 +316,10 @@ public class ActiveFlipTracker
 			return;
 		}
 
-		String direction = actualQty > activeFlipQty ? "up" : "down";
-		log.debug("Inventory quantity mismatch for {} - active flip shows {} but have {} (inv + sell slots). Syncing {}.",
-			flip.getItemName(), activeFlipQty, actualQty, direction);
+		log.debug("Inventory quantity mismatch for {} - active flip shows {} but have {} (inv + sell slots). Syncing up.",
+			flip.getItemName(), activeFlipQty, actualQty);
 
-		int orderQty = flip.getOrderQuantity() > 0 ? flip.getOrderQuantity() : Math.max(activeFlipQty, actualQty);
+		int orderQty = flip.getOrderQuantity() > 0 ? flip.getOrderQuantity() : actualQty;
 		apiClient.syncActiveFlipAsync(
 			itemId,
 			flip.getItemName(),
