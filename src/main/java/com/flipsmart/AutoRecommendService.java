@@ -524,7 +524,7 @@ public class AutoRecommendService
 			if (setupScreenOpen && knownPrice != null && knownPrice > 0)
 			{
 				int qty = resolveRepriceQuantity(itemId);
-				FocusedFlip focus = FocusedFlip.forSell(itemId, itemName, knownPrice, qty, config.priceOffset());
+				FocusedFlip focus = FocusedFlip.forSell(itemId, itemName, knownPrice, qty, config.priceOffset(), sellBasis(itemId, qty));
 				invokeFocusCallback(focus);
 				updateStatus(String.format(MSG_SELL_FORMAT, itemName, GpUtils.formatGPWithSuffix(knownPrice)));
 				return SellFocusResult.FOCUSED;
@@ -571,7 +571,7 @@ public class AutoRecommendService
 		}
 
 		int priceOffset = config.priceOffset();
-		FocusedFlip focus = FocusedFlip.forSell(itemId, itemName, sellPrice, collectedQty, priceOffset);
+		FocusedFlip focus = FocusedFlip.forSell(itemId, itemName, sellPrice, collectedQty, priceOffset, sellBasis(itemId, collectedQty));
 
 		invokeFocusCallback(focus);
 		updateStatus(String.format(MSG_SELL_FORMAT, itemName, GpUtils.formatGPWithSuffix(sellPrice)));
@@ -2396,6 +2396,18 @@ public class AutoRecommendService
 		}
 	}
 
+	long sellBasis(int itemId, int quantity)
+	{
+		Long paid = plugin.getRecordedBuyCost(itemId, quantity);
+		if (paid != null && paid > 0)
+		{
+			return paid;
+		}
+		Long recommended = adjustments.getBuyPrice(itemId);
+		// The stored price is the recommendation; Flip Assist bought at it plus the offset.
+		return recommended != null && recommended > 0 ? recommended + config.priceOffset() : 0;
+	}
+
 	long resolveSellCostBasis(OfferRecord offer)
 	{
 		int itemId = offer.getItemId();
@@ -2686,7 +2698,8 @@ public class AutoRecommendService
 			itemName,
 			sellPrice,
 			sellQuantity,
-			priceOffset
+			priceOffset,
+			sellBasis(itemId, sellQuantity)
 		);
 
 		invokeFocusCallback(focus);
@@ -2719,7 +2732,8 @@ public class AutoRecommendService
 					itemName,
 					sellPrice,
 					sellQuantity,
-					priceOffset
+					priceOffset,
+					sellBasis(sellableItemId, sellQuantity)
 				);
 
 				focusedCollectedItemId = sellableItemId;

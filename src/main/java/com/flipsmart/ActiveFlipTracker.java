@@ -21,7 +21,7 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.game.ItemManager;
 
 /**
- * Tracks the lifecycle of active flips: mark sold, auto-close,
+ * Tracks the lifecycle of active flips: mark sold,
  * stale flip cleanup, and inventory quantity validation.
  */
 @Slf4j
@@ -61,10 +61,8 @@ public class ActiveFlipTracker
 
 
 	/**
-	 * Mark an item as sold - removes it from the collected tracking.
-	 * Called when a sell transaction is recorded.
-	 * Also checks if inventory is empty AND no active GE sell slot for this item,
-	 * then auto-closes the active flip.
+	 * Mark an item as sold - removes it from the collected tracking. Never closes the flip:
+	 * inventory and GE slots can't see the bank, so the backend closes it as sells pair.
 	 */
 	public void markItemSold(int itemId)
 	{
@@ -72,82 +70,6 @@ public class ActiveFlipTracker
 		{
 			log.debug("Removed item {} from collected tracking (sold)", itemId);
 		}
-
-		if (offerStore.hasActiveSellOfferForItem(itemId))
-		{
-			log.debug("Item {} still has active sell slot, keeping flip open", itemId);
-			return;
-		}
-
-		tryAutoCloseFlip(itemId);
-	}
-
-	/**
-	 * Dismiss an active flip on the backend.
-	 * Used by other services when they determine a flip is complete.
-	 */
-	public void dismissFlip(int itemId)
-	{
-		apiClient.dismissActiveFlipAsync(itemId, getRsnSafe().orElse(null)).thenAccept(success ->
-		{
-			if (Boolean.TRUE.equals(success))
-			{
-				log.debug("Dismissed active flip for item {}", itemId);
-				if (onPanelRefreshNeeded != null)
-				{
-					SwingUtilities.invokeLater(onPanelRefreshNeeded);
-				}
-			}
-		});
-	}
-
-	/**
-	 * Attempt to auto-close a flip if inventory is empty.
-	 */
-	private void tryAutoCloseFlip(int itemId)
-	{
-		int inventoryCount = getInventoryCountForItem(itemId);
-		if (inventoryCount > 0)
-		{
-			return;
-		}
-		// The store can be transiently empty; read the client GE state directly so we never
-		// delete a flip whose offer is still live in a slot.
-		if (hasLiveGeOfferForItem(itemId))
-		{
-			return;
-		}
-
-		log.debug("Inventory empty and no active sell slot for item {}, auto-closing active flip", itemId);
-		apiClient.dismissActiveFlipAsync(itemId, getRsnSafe().orElse(null)).thenAccept(success ->
-		{
-			if (Boolean.TRUE.equals(success))
-			{
-				log.debug("Successfully auto-closed active flip for item {} (no items remaining)", itemId);
-				if (onPanelRefreshNeeded != null)
-				{
-					SwingUtilities.invokeLater(onPanelRefreshNeeded);
-				}
-			}
-		});
-	}
-
-	private boolean hasLiveGeOfferForItem(int itemId)
-	{
-		GrandExchangeOffer[] offers = client.getGrandExchangeOffers();
-		if (offers == null)
-		{
-			return false;
-		}
-		for (GrandExchangeOffer offer : offers)
-		{
-			if (offer != null && offer.getState() != GrandExchangeOfferState.EMPTY
-				&& offer.getItemId() == itemId)
-			{
-				return true;
-			}
-		}
-		return false;
 	}
 
 	/**
@@ -300,17 +222,14 @@ public class ActiveFlipTracker
 			return;
 		}
 
-		if (actualQty == 0)
+		if (actualQty < activeFlipQty)
 		{
-			// Backend now soft-deletes via 30-day grace (#602); the plugin no longer
-			// dismisses here. GE state may not yet be loaded 17s post-login, and a
-			// hard dismiss races offline-collect items that have not yet repopulated.
-			log.debug("No items found for {} during validation - leaving for backend grace period",
-				flip.getItemName());
+			// Inventory + GE slots can't see the bank, so a lower count is not proof of a sale.
+			log.debug("Fewer {} visible ({} of {}) - not syncing down", flip.getItemName(), actualQty, activeFlipQty);
 			return;
 		}
 
-		int difference = Math.abs(activeFlipQty - actualQty);
+		int difference = actualQty - activeFlipQty;
 		boolean significantDifference = difference >= 10 || (activeFlipQty > 0 && difference > activeFlipQty * 0.1);
 
 		if (!significantDifference)
@@ -319,11 +238,10 @@ public class ActiveFlipTracker
 			return;
 		}
 
-		String direction = actualQty > activeFlipQty ? "up" : "down";
-		log.debug("Inventory quantity mismatch for {} - active flip shows {} but have {} (inv + sell slots). Syncing {}.",
-			flip.getItemName(), activeFlipQty, actualQty, direction);
+		log.debug("Inventory quantity mismatch for {} - active flip shows {} but have {} (inv + sell slots). Syncing up.",
+			flip.getItemName(), activeFlipQty, actualQty);
 
-		int orderQty = flip.getOrderQuantity() > 0 ? flip.getOrderQuantity() : Math.max(activeFlipQty, actualQty);
+		int orderQty = flip.getOrderQuantity() > 0 ? flip.getOrderQuantity() : actualQty;
 		apiClient.syncActiveFlipAsync(
 			itemId,
 			flip.getItemName(),

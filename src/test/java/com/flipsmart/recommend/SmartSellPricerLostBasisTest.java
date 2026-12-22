@@ -64,11 +64,11 @@ public class SmartSellPricerLostBasisTest
 	}
 
 	@Test
-	public void smartSellPriceIsUnchangedForAHealthyFlip()
+	public void smartSellPriceUsesTheMarketWhenATargetlessFlipIsWinning()
 	{
 		Long price = SmartSellPricer.calculateSmartSellPrice(flip(8_000_000, null), MARKET_PRICE);
 
-		assertEquals(Long.valueOf(SmartSellPricer.calculateMinProfitableSellPrice(8_000_000)), price);
+		assertEquals("a winning position is never priced at breakeven", Long.valueOf(MARKET_PRICE), price);
 	}
 
 	@Test

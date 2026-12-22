@@ -76,8 +76,22 @@ public class FocusedFlip
 	 */
 	public static FocusedFlip forSell(int itemId, String itemName, long sellPrice, int sellQuantity, int priceOffset)
 	{
-		// Apply offset: subtract from sell price (sell lower to fill faster)
+		return forSell(itemId, itemName, sellPrice, sellQuantity, priceOffset, 0);
+	}
+
+	/**
+	 * SELL step with the price offset applied, never letting the offset push a price that
+	 * clears breakeven below it. A deliberate below-breakeven exit keeps the full offset.
+	 * @param buyBasis average buy price per item; {@code 0} when unknown (no floor)
+	 */
+	public static FocusedFlip forSell(int itemId, String itemName, long sellPrice, int sellQuantity, int priceOffset, long buyBasis)
+	{
 		long adjustedSellPrice = Math.max(1, sellPrice - priceOffset);
+		long breakeven = buyBasis > 0 ? GeTax.breakevenSellPrice(itemId, buyBasis) : 0;
+		if (sellPrice >= breakeven)
+		{
+			adjustedSellPrice = Math.max(adjustedSellPrice, breakeven);
+		}
 		
 		return new FocusedFlip(
 			itemId,

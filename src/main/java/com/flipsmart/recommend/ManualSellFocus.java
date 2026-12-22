@@ -25,6 +25,13 @@ public final class ManualSellFocus
 	public static Long resolveSellPrice(Long panelPrice, Long sessionRecommendedPrice,
 										   long averageBuyPrice)
 	{
+		return resolveSellPrice(panelPrice, sessionRecommendedPrice, averageBuyPrice, null);
+	}
+
+	/** As above; {@code marketHigh} (live instant-buy) lifts the basis fallback off breakeven. */
+	public static Long resolveSellPrice(Long panelPrice, Long sessionRecommendedPrice,
+										   long averageBuyPrice, Long marketHigh)
+	{
 		if (panelPrice != null && panelPrice > 0)
 		{
 			return panelPrice;
@@ -35,7 +42,7 @@ public final class ManualSellFocus
 		}
 		if (averageBuyPrice > 0)
 		{
-			return SmartSellPricer.calculateMinProfitableSellPrice(averageBuyPrice);
+			return SmartSellPricer.basisFallbackPrice(averageBuyPrice, marketHigh);
 		}
 		return null;
 	}

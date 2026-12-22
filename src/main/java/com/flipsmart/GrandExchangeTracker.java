@@ -97,6 +97,8 @@ public class GrandExchangeTracker
 	@Setter
 	private IntFunction<Long> displayedSellPriceProvider;
 	@Setter
+	private IntFunction<Long> marketHighProvider;
+	@Setter
 	private BiConsumer<Integer, Runnable> oneShotScheduler;
 	// Cost basis straight from the offer store, so a manual exit can be priced without
 	// the backend's slot-capped active-flips list.
@@ -478,11 +480,7 @@ public class GrandExchangeTracker
 		}
 		else
 		{
-			log.debug("Sell offer for {} went empty with no items in inventory - dismissing active flip",
-				collectedOffer.getItemName());
-			activeFlipTracker.dismissFlip(collectedOffer.getItemId());
-			// A flip ending frees a slot, so the subscription gate has to be re-applied here
-			// too — otherwise the cap message outlives the cap until the next manual refresh.
+			// Not dismissed: stock may be banked. Refresh to pick up whatever the backend has paired.
 			fireActiveFlipsRefresh();
 		}
 	}
@@ -914,7 +912,8 @@ public class GrandExchangeTracker
 		Long sellPrice = ManualSellFocus.resolveSellPrice(
 			displayedSellPriceProvider != null ? displayedSellPriceProvider.apply(itemId) : null,
 			session != null ? session.getRecommendedPrice(itemId) : null,
-			basis != null ? basis.avgBuyPrice : 0);
+			basis != null ? basis.avgBuyPrice : 0,
+			marketHigh(itemId));
 		if (sellPrice == null)
 		{
 			return false;
@@ -923,7 +922,7 @@ public class GrandExchangeTracker
 		String itemName = basis != null && basis.itemName != null
 			? basis.itemName : ItemUtils.getItemName(itemManager, itemId);
 		FocusedFlip focus = FocusedFlip.forSell(itemId, itemName, sellPrice, inventoryCount,
-			config != null ? config.priceOffset() : 0);
+			config != null ? config.priceOffset() : 0, basis != null ? basis.avgBuyPrice : 0);
 		if (onFocusChanged != null)
 		{
 			SwingUtilities.invokeLater(() -> onFocusChanged.accept(focus));
@@ -1119,32 +1118,31 @@ public class GrandExchangeTracker
 		return Math.min(apiQuantity, inventoryCount);
 	}
 
-	private boolean setFocusForSell(ActiveFlip flip, int inventoryFallbackCount)
+	private Long marketHigh(int itemId)
 	{
-		long sellPrice;
+		return marketHighProvider != null ? marketHighProvider.apply(itemId) : null;
+	}
 
+	long resolveFocusSellPrice(ActiveFlip flip)
+	{
 		Long panelPrice = displayedSellPriceProvider != null
 			? displayedSellPriceProvider.apply(flip.getItemId()) : null;
-
 		if (panelPrice != null && panelPrice > 0)
 		{
-			sellPrice = panelPrice;
-			log.debug("Using panel's displayed sell price for {}: {} gp", flip.getItemName(), sellPrice);
+			log.debug("Using panel's displayed sell price for {}: {} gp", flip.getItemName(), panelPrice);
+			return panelPrice;
 		}
-		else if (flip.getRecommendedSellPrice() != null && flip.getRecommendedSellPrice() > 0)
+		Long smartPrice = SmartSellPricer.calculateSmartSellPrice(flip, marketHigh(flip.getItemId()));
+		return smartPrice != null && smartPrice > 0 ? smartPrice : 0;
+	}
+
+	private boolean setFocusForSell(ActiveFlip flip, int inventoryFallbackCount)
+	{
+		long sellPrice = resolveFocusSellPrice(flip);
+		if (sellPrice <= 0)
 		{
-			sellPrice = flip.getRecommendedSellPrice();
-			log.debug("Using backend recommended sell price for {}: {} gp", flip.getItemName(), sellPrice);
-		}
-		else
-		{
-			sellPrice = SmartSellPricer.calculateMinProfitableSellPrice(flip.getAverageBuyPrice());
-			if (sellPrice <= 0)
-			{
-				log.warn("No cost basis or target for {} — leaving Flip Assist unfocused", flip.getItemName());
-				return false;
-			}
-			log.debug("Using calculated min profitable price for {}: {} gp", flip.getItemName(), sellPrice);
+			log.warn("No cost basis or target for {} — leaving Flip Assist unfocused", flip.getItemName());
+			return false;
 		}
 
 		int apiQuantity = flip.getTotalQuantity();
@@ -1156,7 +1154,8 @@ public class GrandExchangeTracker
 			flip.getItemName(),
 			sellPrice,
 			sellQuantity,
-			priceOffset
+			priceOffset,
+			flip.getAverageBuyPrice()
 		);
 
 		if (onFocusChanged != null)
