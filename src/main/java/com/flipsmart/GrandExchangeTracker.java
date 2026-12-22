@@ -480,7 +480,7 @@ public class GrandExchangeTracker
 		}
 		else
 		{
-			// Not dismissed: stock may be banked. A flip ending frees a slot, so refresh the gate.
+			// Not dismissed: stock may be banked. Refresh to pick up whatever the backend has paired.
 			fireActiveFlipsRefresh();
 		}
 	}
@@ -1123,32 +1123,26 @@ public class GrandExchangeTracker
 		return marketHighProvider != null ? marketHighProvider.apply(itemId) : null;
 	}
 
-	private boolean setFocusForSell(ActiveFlip flip, int inventoryFallbackCount)
+	long resolveFocusSellPrice(ActiveFlip flip)
 	{
-		long sellPrice;
-
 		Long panelPrice = displayedSellPriceProvider != null
 			? displayedSellPriceProvider.apply(flip.getItemId()) : null;
-
 		if (panelPrice != null && panelPrice > 0)
 		{
-			sellPrice = panelPrice;
-			log.debug("Using panel's displayed sell price for {}: {} gp", flip.getItemName(), sellPrice);
+			log.debug("Using panel's displayed sell price for {}: {} gp", flip.getItemName(), panelPrice);
+			return panelPrice;
 		}
-		else if (flip.getRecommendedSellPrice() != null && flip.getRecommendedSellPrice() > 0)
+		Long smartPrice = SmartSellPricer.calculateSmartSellPrice(flip, marketHigh(flip.getItemId()));
+		return smartPrice != null && smartPrice > 0 ? smartPrice : 0;
+	}
+
+	private boolean setFocusForSell(ActiveFlip flip, int inventoryFallbackCount)
+	{
+		long sellPrice = resolveFocusSellPrice(flip);
+		if (sellPrice <= 0)
 		{
-			sellPrice = flip.getRecommendedSellPrice();
-			log.debug("Using backend recommended sell price for {}: {} gp", flip.getItemName(), sellPrice);
-		}
-		else
-		{
-			sellPrice = SmartSellPricer.basisFallbackPrice(flip.getAverageBuyPrice(), marketHigh(flip.getItemId()));
-			if (sellPrice <= 0)
-			{
-				log.warn("No cost basis or target for {} — leaving Flip Assist unfocused", flip.getItemName());
-				return false;
-			}
-			log.debug("Using calculated min profitable price for {}: {} gp", flip.getItemName(), sellPrice);
+			log.warn("No cost basis or target for {} — leaving Flip Assist unfocused", flip.getItemName());
+			return false;
 		}
 
 		int apiQuantity = flip.getTotalQuantity();

@@ -2396,14 +2396,16 @@ public class AutoRecommendService
 		}
 	}
 
-	private long sellBasis(int itemId, int quantity)
+	long sellBasis(int itemId, int quantity)
 	{
-		Long cost = adjustments.getBuyPrice(itemId);
-		if (cost == null || cost <= 0)
+		Long paid = plugin.getRecordedBuyCost(itemId, quantity);
+		if (paid != null && paid > 0)
 		{
-			cost = plugin.getRecordedBuyCost(itemId, quantity);
+			return paid;
 		}
-		return cost == null ? 0 : cost;
+		Long recommended = adjustments.getBuyPrice(itemId);
+		// The stored price is the recommendation; Flip Assist bought at it plus the offset.
+		return recommended != null && recommended > 0 ? recommended + config.priceOffset() : 0;
 	}
 
 	long resolveSellCostBasis(OfferRecord offer)

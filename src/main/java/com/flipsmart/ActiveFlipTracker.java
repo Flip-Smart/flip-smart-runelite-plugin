@@ -21,7 +21,7 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.game.ItemManager;
 
 /**
- * Tracks the lifecycle of active flips: mark sold, auto-close,
+ * Tracks the lifecycle of active flips: mark sold,
  * stale flip cleanup, and inventory quantity validation.
  */
 @Slf4j

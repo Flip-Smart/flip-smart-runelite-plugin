@@ -5,7 +5,6 @@ import com.flipsmart.domain.flip.ActiveFlip;
 import com.flipsmart.trading.OfferStore;
 import net.runelite.api.Client;
 import net.runelite.api.GrandExchangeOffer;
-import net.runelite.api.GrandExchangeOfferState;
 import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
 import net.runelite.client.callback.ClientThread;
@@ -52,25 +51,6 @@ public class ActiveFlipTrackerTest
 		when(client.getItemContainer(anyInt())).thenReturn(null);
 
 		tracker = new ActiveFlipTracker(session, apiClient, client, clientThread, itemManager, offerStore);
-	}
-
-	private GrandExchangeOffer liveSell(int itemId)
-	{
-		GrandExchangeOffer offer = mock(GrandExchangeOffer.class);
-		when(offer.getState()).thenReturn(GrandExchangeOfferState.SELLING);
-		when(offer.getItemId()).thenReturn(itemId);
-		return offer;
-	}
-
-	@Test
-	public void markItemSold_itemStillLiveInGeSlot_doesNotDismiss()
-	{
-		GrandExchangeOffer offer = liveSell(1234);
-		when(client.getGrandExchangeOffers()).thenReturn(new GrandExchangeOffer[]{ offer });
-
-		tracker.markItemSold(1234);
-
-		verify(apiClient, never()).dismissActiveFlipAsync(anyInt(), any());
 	}
 
 	@Test

@@ -4237,7 +4237,7 @@ public class FlipFinderPanel extends PluginPanel
 	 * Prefer the session's already-recommended price; otherwise compute one and persist
 	 * it to the session so later cards/refreshes stay pinned to the same price.
 	 */
-	private static Long resolveSmartSellPrice(ActiveFlip flip, Long high, PlayerSession session)
+	static Long resolveSmartSellPrice(ActiveFlip flip, Long high, PlayerSession session)
 	{
 		Long sessionPrice = session != null ? session.getRecommendedPrice(flip.getItemId()) : null;
 		if (isValidPrice(sessionPrice))
@@ -4246,9 +4246,11 @@ public class FlipFinderPanel extends PluginPanel
 		}
 
 		Long computedPrice = SmartSellPricer.calculateSmartSellPrice(flip, high);
-		// With no basis the price is a live-market reading, not a target. Persisting it would
-		// pin this instant's market for the session and outrank the real breakeven once it returns.
-		if (isValidPrice(computedPrice) && session != null && flip.getAverageBuyPrice() > 0)
+		// A live-market reading is not a target: persisting it would pin this instant's market for
+		// the session and outrank later refreshes.
+		boolean marketReading = computedPrice != null && computedPrice.equals(high)
+			&& !computedPrice.equals(flip.getRecommendedSellPrice());
+		if (isValidPrice(computedPrice) && session != null && flip.getAverageBuyPrice() > 0 && !marketReading)
 		{
 			session.setRecommendedPrice(flip.getItemId(), computedPrice);
 		}
