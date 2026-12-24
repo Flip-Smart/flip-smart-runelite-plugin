@@ -1399,4 +1399,84 @@ public class OfflineSyncPersistenceTest
 		service.capHeldToOwned(Collections.emptyMap());
 		assertEquals(0, ledger.heldQuantity("Zezima", 555));
 	}
+
+	private static com.flipsmart.domain.offer.OfferSignal at(int slot, GrandExchangeOfferState state, int sold, int total)
+	{
+		return sig(slot, state, 555, sold, total);
+	}
+
+	/** Real store and logger feeding the ledger, as in the client. */
+	private void tradeLive(com.flipsmart.domain.offer.OfferSignal... signals)
+	{
+		for (com.flipsmart.domain.offer.OfferSignal signal : signals)
+		{
+			store.apply(signal, 1000L);
+		}
+	}
+
+	private void wireLiveLogger()
+	{
+		when(session.getRsn()).thenReturn("Zezima");
+		when(session.isOfflineSyncCompleted()).thenReturn(false);
+		FlipSmartApiClient api = mock(FlipSmartApiClient.class);
+		when(api.recordTransactionAsync(any())).thenReturn(java.util.concurrent.CompletableFuture.completedFuture(null));
+		store.addListener(new TransactionLogger(api, session, () -> java.util.Optional.of("Zezima"), ledger)::onOfferEvent);
+		ItemComposition name = itemComp("i555");
+		when(itemManager.getItemComposition(anyInt())).thenReturn(name);
+	}
+
+	private void restartWith(GrandExchangeOffer... slots)
+	{
+		service.persistOfferState();
+		store.importRecords(Collections.emptyList());
+		ledger.clear();
+		when(client.getGrandExchangeOffers()).thenReturn(slots);
+		service.preloadPersistedOffers();
+	}
+
+	private static GrandExchangeOffer filled(GrandExchangeOfferState state, int sold)
+	{
+		GrandExchangeOffer o = geOffer(555, state, sold, 100);
+		when(o.getQuantitySold()).thenReturn(sold);
+		when(o.getSpent()).thenAnswer(GpAnswer.gp(sold * 100));
+		return o;
+	}
+
+	@Test
+	public void sellCancelledLiveThenRelistedOffline_closesTheCycle()
+	{
+		wireLiveLogger();
+		tradeLive(at(0, GrandExchangeOfferState.BOUGHT, 100, 100), at(1, GrandExchangeOfferState.SELLING, 40, 100),
+			at(1, GrandExchangeOfferState.CANCELLED_SELL, 40, 100));
+		restartWith(null, filled(GrandExchangeOfferState.SOLD, 60));
+		tradeLive(at(1, GrandExchangeOfferState.SOLD, 60, 60));
+		service.syncOfflineFills();
+		assertEquals(0, ledger.heldQuantity("Zezima", 555));
+		assertEquals(2, (int) ledger.peekRoundTripId("Zezima", 555));
+	}
+
+	@Test
+	public void sellCountedLiveThenReplacedByABuyOffline_isNotSubtractedAgain()
+	{
+		wireLiveLogger();
+		tradeLive(at(0, GrandExchangeOfferState.BOUGHT, 100, 100), at(1, GrandExchangeOfferState.SOLD, 100, 100));
+		restartWith(null, filled(GrandExchangeOfferState.BOUGHT, 100));
+		tradeLive(at(1, GrandExchangeOfferState.BOUGHT, 100, 100));
+		service.syncOfflineFills();
+		assertEquals(100, ledger.heldQuantity("Zezima", 555));
+		assertEquals(2, (int) ledger.peekRoundTripId("Zezima", 555));
+	}
+
+	@Test
+	public void sellCollectedBeforeTheOfflineSync_isNotSubtractedAgain()
+	{
+		wireLiveLogger();
+		tradeLive(at(0, GrandExchangeOfferState.BOUGHT, 150, 150), at(1, GrandExchangeOfferState.SOLD, 100, 100));
+		restartWith(null, filled(GrandExchangeOfferState.SOLD, 100));
+		tradeLive(at(1, GrandExchangeOfferState.EMPTY, 0, 0));
+		when(client.getGrandExchangeOffers()).thenReturn(new GrandExchangeOffer[0]);
+		service.syncOfflineFills();
+		assertEquals(50, ledger.heldQuantity("Zezima", 555));
+		assertEquals(1, (int) ledger.peekRoundTripId("Zezima", 555));
+	}
 }

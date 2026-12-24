@@ -7,12 +7,14 @@ import com.flipsmart.domain.offer.OfferSignal;
 
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
+import net.runelite.api.EnumID;
 import net.runelite.api.GrandExchangeOffer;
 import net.runelite.api.GrandExchangeOfferState;
 import net.runelite.api.InventoryID;
 import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.ChatMessageType;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatColorType;
 import net.runelite.client.chat.ChatMessageBuilder;
@@ -272,8 +274,9 @@ public class BankSnapshotService
 
 	/**
 	 * Quantity owned of every item the client can see: bank, inventory, worn gear and GE slots. Null when
-	 * any of those cannot be read, since a missing source would look like missing items. Stock already
-	 * collected from a live offer counts twice, which only errs towards still owning it.
+	 * the bank, inventory or slots cannot be read, since a missing source would look like missing items.
+	 * Stock already collected from a live offer counts twice, which only errs towards still owning it.
+	 * So do potions, reported as unlimited: the bank's potion storage keeps them as doses, not items.
 	 */
 	public Map<Integer, Long> visibleQuantities()
 	{
@@ -301,6 +304,17 @@ public class BankSnapshotService
 					? filled : offer.getTotalQuantity() - filled), Long::sum);
 			}
 		}
+		for (int potions : new int[]{EnumID.POTIONSTORE_POTIONS, EnumID.POTIONSTORE_UNFINISHED_POTIONS})
+		{
+			for (int potion : client.getEnum(potions).getIntVals())
+			{
+				for (int itemId : client.getEnum(potion).getIntVals())
+				{
+					owned.put(itemId, Long.MAX_VALUE);
+				}
+			}
+		}
+		owned.put(ItemID.VIAL_EMPTY, Long.MAX_VALUE);
 		return owned;
 	}
 

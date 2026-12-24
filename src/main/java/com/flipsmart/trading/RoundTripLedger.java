@@ -228,8 +228,8 @@ public final class RoundTripLedger
             // still-open sibling — the ledger has no per-slot open/closed view otherwise.
             if (offerComplete && slot != null && e.absorbedBySlotDir != null)
             {
-                e.absorbedBySlotDir.remove(slotKey(slot, !isBuy));
-                e.absorbedBySlotDir.put(slotKey(slot, isBuy), -cumulativeQuantity);
+                finish(e, slot, true);
+                finish(e, slot, false);
             }
             return new FillResult(roundTripId, false, effectiveDelta);
         }
@@ -276,17 +276,25 @@ public final class RoundTripLedger
         }
     }
 
-    /** Forget the baseline of one offer that has just been collected. */
-    public void releaseSlot(String rsn, int itemId, int slot, boolean isBuy)
+    /**
+     * An offer was cancelled or collected. Negates its total rather than dropping it: the next offer in
+     * the slot starts from zero, while {@link #recordOfflineSell} can still tell it was counted.
+     */
+    public void finishSlot(String rsn, int itemId, int slot, boolean isBuy)
     {
         synchronized (lock)
         {
             Entry e = byRsn.getOrDefault(rsn, Collections.emptyMap()).get(itemId);
             if (e != null && e.absorbedBySlotDir != null)
             {
-                e.absorbedBySlotDir.remove(slotKey(slot, isBuy));
+                finish(e, slot, isBuy);
             }
         }
+    }
+
+    private static void finish(Entry e, int slot, boolean isBuy)
+    {
+        e.absorbedBySlotDir.computeIfPresent(slotKey(slot, isBuy), (key, total) -> -Math.abs(total));
     }
 
     /** The position is gone, so its cost basis goes with it: the next cycle must not inherit it. */

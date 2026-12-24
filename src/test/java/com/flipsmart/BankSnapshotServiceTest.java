@@ -2,6 +2,8 @@ package com.flipsmart;
 
 import static org.junit.Assert.assertNull;
 import net.runelite.api.GrandExchangeOfferState;
+import net.runelite.api.EnumComposition;
+import net.runelite.api.EnumID;
 import net.runelite.api.GrandExchangeOffer;
 import com.flipsmart.api.dto.Dtos.BankItem;
 import com.flipsmart.api.dto.Dtos.BankItemId;
@@ -75,6 +77,9 @@ public class BankSnapshotServiceTest
 		bank = mock(ItemContainer.class);
 		when(bank.getItems()).thenReturn(new Item[]{new Item(995, 25_000)});
 		when(client.getItemContainer(InventoryID.BANK)).thenReturn(bank);
+
+		EnumComposition none = enumOf();
+		when(client.getEnum(anyInt())).thenReturn(none);
 
 		service = new BankSnapshotService(session, apiClient, client, clientThread, itemManager, chatMessageManager);
 	}
@@ -317,6 +322,27 @@ public class BankSnapshotServiceTest
 		service.onBankContainerChanged(RSN);
 
 		verify(apiClient, times(2)).createBankSnapshotAsync(anyString(), anyList(), anyList(), anyList(), anyLong());
+	}
+
+	private static EnumComposition enumOf(int... values)
+	{
+		EnumComposition e = mock(EnumComposition.class);
+		when(e.getIntVals()).thenReturn(values);
+		return e;
+	}
+
+	@Test
+	public void potionsTheBankCanStoreAsDosesAreNeverReportedMissing()
+	{
+		ItemContainer inventory = holding();
+		when(client.getItemContainer(InventoryID.INVENTORY)).thenReturn(inventory);
+		when(client.getGrandExchangeOffers()).thenReturn(new GrandExchangeOffer[0]);
+		EnumComposition potions = enumOf(900);
+		EnumComposition prayer = enumOf(143, 141, 139, 2434);
+		when(client.getEnum(EnumID.POTIONSTORE_POTIONS)).thenReturn(potions);
+		when(client.getEnum(900)).thenReturn(prayer);
+
+		assertEquals(Long.MAX_VALUE, (long) service.visibleQuantities().get(2434));
 	}
 
 	private static ItemContainer holding(Item... items)

@@ -107,11 +107,10 @@ public final class TransactionLogger
                 // COLLECTED, NONE, REJECTED — nothing to record
                 break;
         }
-        // Not on a cancel: the slot stays occupied until collected, and if that happens offline the
-        // baseline is what shows these fills were already counted.
-        if (e.kind == OfferTransition.Kind.COLLECTED)
+        // After recording, so an ending that did carry fills has already been measured.
+        if (e.kind == OfferTransition.Kind.CANCELLED || e.kind == OfferTransition.Kind.COLLECTED)
         {
-            roundTripLedger.releaseSlot(rsnSupplier.get().orElse(null), e.record.getItemId(), e.slot, e.record.isBuy());
+            roundTripLedger.finishSlot(rsnSupplier.get().orElse(null), e.record.getItemId(), e.slot, e.record.isBuy());
         }
     }
 
