@@ -4,9 +4,11 @@ import com.flipsmart.FlipSmartApiClient;
 import com.flipsmart.PlayerSession;
 import com.flipsmart.api.dto.Dtos.TransactionRequest;
 import com.flipsmart.domain.offer.OfferRecord;
+import com.flipsmart.domain.offer.OfferSignal;
 import com.flipsmart.domain.offer.OfferState;
 import com.flipsmart.domain.offer.OfferTransition;
 
+import net.runelite.api.GrandExchangeOfferState;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
@@ -57,7 +59,7 @@ public class TransactionLoggerTest
 
     private void deliverFill(OfferRecord r, int newlyFilled, long newlySpent)
     {
-        logger.onOfferEvent(new OfferEvent(OfferTransition.Kind.COMPLETED, r, newlyFilled, newlySpent, 1));
+        logger.onOfferEvent(new OfferEvent(OfferTransition.Kind.COMPLETED, r, newlyFilled, newlySpent, 1, r.getSlot()));
     }
 
     private List<TransactionRequest> sentRequests(int expectedCount)
@@ -172,5 +174,132 @@ public class TransactionLoggerTest
 
         deliverFill(completed(2L, 0, false, 10, 110, 2_000L), 10, 1_100L);
         assertEquals("a sell fill refreshes session P&L once the push resolves", 1, fired[0]);
+    }
+
+    private OfferRecord partial(long offerId, int slot, boolean buy, int filled, int total, OfferState state)
+    {
+        return OfferRecord.newOffer(offerId, slot, ITEM, "Abyssal whip", buy, total, 100, offerId * 1_000L)
+            .withFill(filled, filled * 100L, OfferState.PARTIAL_FILL, offerId * 1_000L + 1)
+            .withState(state, offerId * 1_000L + 2);
+    }
+
+    private void deliver(OfferTransition.Kind kind, OfferRecord r, int newlyFilled)
+    {
+        logger.onOfferEvent(new OfferEvent(kind, r, newlyFilled, newlyFilled * 100L, 1, 1));
+    }
+
+    /** The offer that takes a slot over once the previous one is collected. */
+    private void deliverNextInSlot(OfferRecord r)
+    {
+        logger.onOfferEvent(new OfferEvent(OfferTransition.Kind.COMPLETED, r, r.getFilledQuantity(),
+            r.getSpent(), 2, r.getSlot()));
+    }
+
+    /**
+     * Buy 100, sell 40, end that sell with no further fill, relist the other 60 in the same slot,
+     * then flip the item again. The relisted offer counts from zero, so it must not be measured
+     * against the 40 the finished offer had reached.
+     */
+    private void assertRelistClosesTheCycle(boolean cancelObserved)
+    {
+        deliverFill(completed(1L, 0, true, 100, 100, 1_000L), 100, 10_000L);
+        deliver(OfferTransition.Kind.FILLED_DELTA, partial(2L, 1, false, 40, 100, OfferState.PARTIAL_FILL), 40);
+        if (cancelObserved)
+        {
+            deliver(OfferTransition.Kind.CANCELLED, partial(2L, 1, false, 40, 100, OfferState.CANCELLED_PARTIAL), 0);
+        }
+        deliver(OfferTransition.Kind.COLLECTED, partial(2L, 1, false, 40, 100, OfferState.COLLECTED), 0);
+        deliverNextInSlot(completed(3L, 1, false, 60, 100, 3_000L));
+        deliverNextInSlot(completed(4L, 0, true, 100, 100, 4_000L));
+
+        List<TransactionRequest> sent = sentRequests(4);
+        assertEquals("the relisted sell belongs to the first flip",
+            sent.get(0).roundTripId, sent.get(2).roundTripId);
+        assertEquals("the next flip gets its own id",
+            sent.get(0).roundTripId + 1, (int) sent.get(3).roundTripId);
+    }
+
+    @Test
+    public void relistAfterACancelWithNoNewFill_closesTheCycle()
+    {
+        assertRelistClosesTheCycle(true);
+    }
+
+    @Test
+    public void relistAfterACollectWithNoObservedCancel_closesTheCycle()
+    {
+        assertRelistClosesTheCycle(false);
+    }
+
+    private static OfferSignal signal(int slot, GrandExchangeOfferState state, int sold, int total)
+    {
+        return new OfferSignal(slot, state, ITEM, "Abyssal whip", total, 100, sold, sold * 100L);
+    }
+
+    private List<Integer> fillIdsSentBy(java.util.function.Consumer<OfferStore> trades)
+    {
+        OfferStore store = new OfferStore();
+        store.addListener(logger::onOfferEvent);
+        trades.accept(store);
+        ArgumentCaptor<TransactionRequest> cap = ArgumentCaptor.forClass(TransactionRequest.class);
+        verify(apiClient, org.mockito.Mockito.atLeastOnce()).recordTransactionAsync(cap.capture());
+        return cap.getAllValues().stream()
+            .filter(t -> t.idempotencyKey.contains(":FILL:"))
+            .map(t -> (int) t.roundTripId)
+            .collect(java.util.stream.Collectors.toList());
+    }
+
+    private static void apply(OfferStore store, int slot, GrandExchangeOfferState state, int sold, int total)
+    {
+        store.apply(signal(slot, state, sold, total), 1_000L);
+    }
+
+    private static void buyTwo(OfferStore store)
+    {
+        apply(store, 0, GrandExchangeOfferState.BUYING, 0, 2);
+        apply(store, 0, GrandExchangeOfferState.BOUGHT, 2, 2);
+        apply(store, 0, GrandExchangeOfferState.EMPTY, 0, 0);
+    }
+
+    private static void sellOne(OfferStore store)
+    {
+        apply(store, 1, GrandExchangeOfferState.SELLING, 0, 1);
+        apply(store, 1, GrandExchangeOfferState.SOLD, 1, 1);
+        apply(store, 1, GrandExchangeOfferState.EMPTY, 0, 0);
+    }
+
+    /** Through the real store: two flips back to back, each sell cancelled part-filled and relisted. */
+    @Test
+    public void backToBackFlipsWithRelistedSells_getDifferentIds()
+    {
+        List<Integer> ids = fillIdsSentBy(store ->
+        {
+            for (int flip = 0; flip < 2; flip++)
+            {
+                buyTwo(store);
+                apply(store, 1, GrandExchangeOfferState.SELLING, 0, 2);
+                apply(store, 1, GrandExchangeOfferState.SELLING, 1, 2);
+                apply(store, 1, GrandExchangeOfferState.CANCELLED_SELL, 1, 2);
+                apply(store, 1, GrandExchangeOfferState.EMPTY, 0, 0);
+                sellOne(store);
+            }
+        });
+        assertEquals("every fill sent, one id per flip", java.util.Arrays.asList(1, 1, 1, 2, 2, 2), ids);
+    }
+
+    /** Same size, price and slot: nothing but the slot turning over tells the two sells apart. */
+    @Test
+    public void identicalSellsInOneSlot_areAllForwarded()
+    {
+        List<Integer> ids = fillIdsSentBy(store ->
+        {
+            for (int flip = 0; flip < 2; flip++)
+            {
+                buyTwo(store);
+                sellOne(store);
+                sellOne(store);
+            }
+        });
+        assertEquals("every fill sent, one id per flip", java.util.Arrays.asList(1, 1, 1, 2, 2, 2), ids);
     }
 }

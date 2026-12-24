@@ -131,7 +131,7 @@ public final class OfferStore
                 fillWatermarks.advanceGeneration(signal.slot);
             }
 
-            event = new OfferEvent(t.kind, t.record, delta.quantity, delta.spent, generation);
+            event = new OfferEvent(t.kind, t.record, delta.quantity, delta.spent, generation, signal.slot);
             snapshot = new ArrayList<>(listeners);
         }
 

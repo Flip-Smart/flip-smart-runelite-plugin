@@ -493,4 +493,43 @@ public class RoundTripLedgerTest
         assertTrue("neither a sell nor an unfilled buy contributes held quantity",
             ledger.isEmpty(RSN));
     }
+
+    @Test
+    public void capHeld_repairsADriftedPositionSoTheNextFlipGetsItsOwnId()
+    {
+        ledger.recordFill(RSN, ITEM, true, 40);
+        ledger.recordBuyBasis(RSN, ITEM, 40, 900L);
+
+        ledger.capHeld(RSN, java.util.Collections.emptyMap());
+
+        assertEquals(0, ledger.heldQuantity(RSN, ITEM));
+        assertEquals("the leftover cycle is closed, with its basis",
+            null, ledger.currentBasis(RSN, ITEM, 0));
+        int flip = ledger.recordFill(RSN, ITEM, true, 100);
+        assertEquals(2, flip);
+        ledger.recordFill(RSN, ITEM, false, 100);
+        assertEquals(3, (int) ledger.peekRoundTripId(RSN, ITEM));
+    }
+
+    @Test
+    public void capHeld_lowersToWhatIsOwnedButNeverRaisesOrClosesAnOpenPosition()
+    {
+        ledger.recordFill(RSN, ITEM, true, 140);
+
+        ledger.capHeld(RSN, java.util.Collections.singletonMap(ITEM, 100L));
+        assertEquals(100, ledger.heldQuantity(RSN, ITEM));
+        ledger.capHeld(RSN, java.util.Collections.singletonMap(ITEM, 5_000_000_000L));
+        assertEquals(100, ledger.heldQuantity(RSN, ITEM));
+        assertEquals(1, (int) ledger.peekRoundTripId(RSN, ITEM));
+    }
+
+    @Test
+    public void capHeld_doesNotAdvanceAPositionAlreadyClosed()
+    {
+        ledger.recordFill(RSN, ITEM, true, 10);
+        ledger.recordFill(RSN, ITEM, false, 10);
+        ledger.capHeld(RSN, java.util.Collections.emptyMap());
+        ledger.capHeld(RSN, java.util.Collections.emptyMap());
+        assertEquals(2, (int) ledger.peekRoundTripId(RSN, ITEM));
+    }
 }

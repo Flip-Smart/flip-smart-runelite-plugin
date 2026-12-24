@@ -363,6 +363,15 @@ public class OfflineSyncService
 		return false;
 	}
 
+	/** Correct held quantities against what the player owns; null means it could not be read. */
+	public void capHeldToOwned(Map<Integer, Long> owned)
+	{
+		if (owned != null && session.isOfflineSyncCompleted())
+		{
+			roundTripLedger.capHeld(resolvePersistenceRsn(), owned);
+		}
+	}
+
 	/** Currently-live buy offers with at least one filled unit — a stale unmatched position. */
 	private List<OfferRecord> liveUnmatchedBuys()
 	{
@@ -746,11 +755,11 @@ public class OfflineSyncService
 			{
 				geHistoryService.registerOfflineFill(record.getItemId());
 			}
-			// An offline-collected sell never reached recordFill, so held never fell and the cycle
-			// stayed open, blending already-sold buys into the basis. terminaliseOffered guards once.
+			// Any part of an offline-collected sell the ledger missed left held too high and the cycle
+			// open, blending already-sold buys into the basis. terminaliseOffered guards once.
 			if (!record.isBuy() && record.getFilledQuantity() > 0 && ledgerRsn != null)
 			{
-				roundTripLedger.recordFill(ledgerRsn, record.getItemId(), false, record.getFilledQuantity());
+				roundTripLedger.recordOfflineSell(ledgerRsn, record.getItemId(), record.getSlot(), record.getFilledQuantity());
 				// Emit the live FILL the offline sell never sent, so the flip records without the
 				// player opening History. The deterministic key lets a later backfill floor it out.
 				transactionLogger.recordOfflineSellFill(record);
@@ -761,6 +770,7 @@ public class OfflineSyncService
 		// an offline fill is by definition a change it did not see, so comparing that against a
 		// marker written on every sync failed every genuine offline fill.
 		terminaliseOffered(plan.offlineCollected, now);
+		roundTripLedger.retainBaselines(ledgerRsn, offerStore.liveOffers());
 
 		pruneStaleCollectedItems();
 		clearLegacyCollectedKeys();

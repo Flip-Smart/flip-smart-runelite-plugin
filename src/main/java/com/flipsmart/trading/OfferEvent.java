@@ -14,14 +14,17 @@ public final class OfferEvent
      *  slot's generation before they run, which would stamp an order's last fill
      *  with its successor's identity. */
     public final int slotGeneration;
+    /** Slot the signal came from. A finished record no longer carries one. */
+    public final int slot;
 
     public OfferEvent(OfferTransition.Kind kind, OfferRecord record, int newlyFilledQuantity, long newlySpent,
-        int slotGeneration)
+        int slotGeneration, int slot)
     {
         this.kind = kind;
         this.record = record;
         this.newlyFilledQuantity = newlyFilledQuantity;
         this.newlySpent = newlySpent;
         this.slotGeneration = slotGeneration;
+        this.slot = slot;
     }
 }

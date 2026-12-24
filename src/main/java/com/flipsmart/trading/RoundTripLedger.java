@@ -61,8 +61,9 @@ public final class RoundTripLedger
          * mints a fresh offer_id for the same slot, so keying on offer_id would miss the re-feed.
          * Direction is part of the key because a buy and a sell reuse the same slot with independent
          * cumulatives. A slot's entry is reset when that slot's own offer completes (not on cycle
-         * close), so a still-filling sibling slot keeps its baseline. Lazily created so old persisted
-         * blobs deserialize.
+         * close), so a still-filling sibling slot keeps its baseline. A finished offer leaves its total
+         * negated: no baseline for the next offer, but proof to {@link #recordOfflineSell} that it was
+         * counted. Lazily created so old persisted blobs deserialize.
          */
         public Map<Integer, Integer> absorbedBySlotDir;
 
@@ -184,8 +185,8 @@ public final class RoundTripLedger
                 {
                     e.absorbedBySlotDir = new HashMap<>();
                 }
-                int key = slot * 2 + (isBuy ? 1 : 0);
-                int absorbed = e.absorbedBySlotDir.getOrDefault(key, 0);
+                int key = slotKey(slot, isBuy);
+                int absorbed = Math.max(0, e.absorbedBySlotDir.getOrDefault(key, 0));
                 if (cumulativeQuantity == absorbed)
                 {
                     // Exactly the cumulative already folded in for this (slot, direction): a relog
@@ -211,12 +212,7 @@ public final class RoundTripLedger
             }
             if (closed)
             {
-                e.cycleId++;
-                // The position is gone, so its cost basis goes with it — otherwise the next cycle
-                // would inherit the average of stock that has already been sold.
-                e.boughtQuantity = 0;
-                e.boughtSpent = 0L;
-                e.recentLots = null;
+                closeCycle(e);
                 e.lastClosingFingerprint = fingerprint;
             }
             else
@@ -232,11 +228,110 @@ public final class RoundTripLedger
             // still-open sibling — the ledger has no per-slot open/closed view otherwise.
             if (offerComplete && slot != null && e.absorbedBySlotDir != null)
             {
-                e.absorbedBySlotDir.remove(slot * 2);
-                e.absorbedBySlotDir.remove(slot * 2 + 1);
+                finish(e, slot, true);
+                finish(e, slot, false);
             }
             return new FillResult(roundTripId, false, effectiveDelta);
         }
+    }
+
+    /**
+     * Forget the baselines of offers no longer in a slot. {@link #recordFillGuarded} resets a slot only
+     * when an offer's last fill completes it, so an offer that ended without one (cancelled or collected
+     * part-filled) would have the next offer in that slot under-counted, leaving held above zero for good.
+     */
+    public void retainBaselines(String rsn, List<OfferRecord> liveOffers)
+    {
+        synchronized (lock)
+        {
+            byRsn.getOrDefault(rsn, Collections.emptyMap()).forEach((itemId, e) ->
+            {
+                if (e.absorbedBySlotDir != null)
+                {
+                    e.absorbedBySlotDir.keySet().removeIf(key -> liveOffers.stream().noneMatch(r ->
+                        r.getItemId() == itemId && r.getSlot() != null && slotKey(r.getSlot(), r.isBuy()) == key));
+                }
+            });
+        }
+    }
+
+    /**
+     * Fold in a sell whose slot was gone at login, less whatever was already counted as it filled.
+     * A null slot means the offer was displaced while being watched, so it was counted already.
+     */
+    public void recordOfflineSell(String rsn, int itemId, Integer slot, int filledQuantity)
+    {
+        synchronized (lock)
+        {
+            if (rsn == null || slot == null)
+            {
+                return;
+            }
+            Map<Integer, Integer> absorbed = entryFor(rsn, itemId).absorbedBySlotDir;
+            int counted = absorbed == null ? 0 : Math.abs(absorbed.getOrDefault(slotKey(slot, false), 0));
+            if (filledQuantity > counted)
+            {
+                recordFill(rsn, itemId, false, filledQuantity - counted);
+            }
+        }
+    }
+
+    /**
+     * An offer was cancelled or collected. Negates its total rather than dropping it: the next offer in
+     * the slot starts from zero, while {@link #recordOfflineSell} can still tell it was counted.
+     */
+    public void finishSlot(String rsn, int itemId, int slot, boolean isBuy)
+    {
+        synchronized (lock)
+        {
+            Entry e = byRsn.getOrDefault(rsn, Collections.emptyMap()).get(itemId);
+            if (e != null && e.absorbedBySlotDir != null)
+            {
+                finish(e, slot, isBuy);
+            }
+        }
+    }
+
+    private static void finish(Entry e, int slot, boolean isBuy)
+    {
+        e.absorbedBySlotDir.computeIfPresent(slotKey(slot, isBuy), (key, total) -> -Math.abs(total));
+    }
+
+    /** The position is gone, so its cost basis goes with it: the next cycle must not inherit it. */
+    private static void closeCycle(Entry e)
+    {
+        e.cycleId++;
+        e.boughtQuantity = 0;
+        e.boughtSpent = 0L;
+        e.recentLots = null;
+    }
+
+    /**
+     * Lower each held quantity to what the player owns, closing the cycle where that is nothing. Repairs
+     * a held left too high by sales this client never saw. Never raises one: owned stock need not be a flip.
+     */
+    public void capHeld(String rsn, Map<Integer, Long> owned)
+    {
+        synchronized (lock)
+        {
+            byRsn.getOrDefault(rsn, Collections.emptyMap()).forEach((itemId, e) ->
+            {
+                long have = owned.getOrDefault(itemId, 0L);
+                if (e.heldQuantity > have)
+                {
+                    e.heldQuantity = (int) have;
+                    if (have == 0)
+                    {
+                        closeCycle(e);
+                    }
+                }
+            });
+        }
+    }
+
+    private static int slotKey(int slot, boolean isBuy)
+    {
+        return slot * 2 + (isBuy ? 1 : 0);
     }
 
     /**
