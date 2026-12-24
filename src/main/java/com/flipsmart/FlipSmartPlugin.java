@@ -1136,12 +1136,13 @@ public class FlipSmartPlugin extends Plugin
 	/**
 	 * RuneLite is about to save config: every few minutes, and as the client closes. Closing never
 	 * calls {@link #shutDown}, so without this a client closed while logged in, or killed, restarts
-	 * on the offers, fill marks and round trips it had at login.
+	 * on the offers, fill marks and round trips it had at login. Waits for the offline sync, which
+	 * still needs the previous session's saved offers.
 	 */
 	@Subscribe
 	public void onConfigSync(ConfigSync event)
 	{
-		if (!offerStore.export().isEmpty())
+		if (session.isOfflineSyncCompleted() && !offerStore.export().isEmpty())
 		{
 			offlineSyncService.persistOfferState();
 		}

@@ -1330,6 +1330,37 @@ public class OfflineSyncPersistenceTest
 		assertEquals(2, (int) ledger.peekRoundTripId("Zezima", 555));
 	}
 
+	/** Log in with a sell of 100 that was seen filling to {@code filled}, its slot since emptied elsewhere. */
+	private int heldAfterSellVanishes(int filled, OfferState state)
+	{
+		when(session.getRsn()).thenReturn("Zezima");
+		when(session.isOfflineSyncCompleted()).thenReturn(false);
+		ledger.recordFill("Zezima", 555, 0, true, 150, 150, true);
+		ledger.recordFill("Zezima", 555, 1, false, filled, filled, state != OfferState.PARTIAL_FILL);
+		configStore.put("roundTripLedger_Zezima", new Gson().toJson(ledger.export("Zezima")));
+		ledger.clear();
+		OfferRecord sell = OfferRecord.newOffer(7L, 1, 555, "i555", false, 100, 100, 1000L)
+			.withFill(filled, filled * 100L, state, 2000L);
+		configStore.put("persistedOffers_Zezima", new Gson().toJson(Collections.singletonList(sell)));
+		when(client.getGrandExchangeOffers()).thenReturn(null);
+		service.preloadPersistedOffers();
+		when(client.getGrandExchangeOffers()).thenReturn(new GrandExchangeOffer[0]);
+		service.syncOfflineFills();
+		return ledger.heldQuantity("Zezima", 555);
+	}
+
+	@Test
+	public void partSoldLiveThenCollectedOffline_isNotSubtractedTwice()
+	{
+		assertEquals(110, heldAfterSellVanishes(40, OfferState.PARTIAL_FILL));
+	}
+
+	@Test
+	public void fullySoldLiveThenCollectedOffline_isNotSubtractedTwice()
+	{
+		assertEquals(50, heldAfterSellVanishes(100, OfferState.FILLED));
+	}
+
 	private static GrandExchangeOffer geOffer(int itemId, GrandExchangeOfferState state, int total, int price)
 	{
 		GrandExchangeOffer o = mock(GrandExchangeOffer.class);

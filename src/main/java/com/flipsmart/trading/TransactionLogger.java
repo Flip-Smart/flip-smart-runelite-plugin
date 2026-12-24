@@ -107,8 +107,9 @@ public final class TransactionLogger
                 // COLLECTED, NONE, REJECTED — nothing to record
                 break;
         }
-        // After recording, so an ending that did carry fills has already been measured.
-        if (e.kind == OfferTransition.Kind.CANCELLED || e.kind == OfferTransition.Kind.COLLECTED)
+        // Not on a cancel: the slot stays occupied until collected, and if that happens offline the
+        // baseline is what shows these fills were already counted.
+        if (e.kind == OfferTransition.Kind.COLLECTED)
         {
             roundTripLedger.releaseSlot(rsnSupplier.get().orElse(null), e.record.getItemId(), e.slot, e.record.isBuy());
         }
@@ -121,7 +122,7 @@ public final class TransactionLogger
         // Zero-fill placement: peek the current cycle rather than recordFill, since no
         // quantity actually moved and peeking must never trip a zero-crossing.
         Integer roundTripId = roundTripLedger.peekRoundTripId(rsn, r.getItemId());
-        if (alreadySent(key, normalizedDedupKey(rsn, roundTripId, r, Type.PLACE)))
+        if (alreadySent(key, normalizedDedupKey(rsn, roundTripId, r, Type.PLACE, slotGeneration)))
         {
             return;
         }
@@ -135,7 +136,7 @@ public final class TransactionLogger
         // Peek (non-mutating) the round trip this fill belongs to for the dedup key
         // BEFORE the guard, so a suppressed duplicate never advances the ledger.
         Integer roundTripId = roundTripLedger.peekRoundTripId(rsn, r.getItemId());
-        if (alreadySent(key, normalizedDedupKey(rsn, roundTripId, r, Type.FILL)))
+        if (alreadySent(key, normalizedDedupKey(rsn, roundTripId, r, Type.FILL, slotGeneration)))
         {
             return;
         }
@@ -193,9 +194,9 @@ public final class TransactionLogger
 
     /**
      * Identity of a logical fill/placement that survives Collect-driven offer_id and
-     * timestamp churn: {@code rsn:itemId:isBuy:slot:roundTrip:TYPE:cumulative:total:price}.
-     * Total and price tell a re-report from a relist of the unsold remainder, which can reach
-     * the same cumulative in the same slot and round trip. The GE
+     * timestamp churn: {@code rsn:itemId:isBuy:slot:roundTrip:TYPE:cumulative:generation}.
+     * The slot generation tells a re-report from the next offer in that slot, which can reach
+     * the same cumulative within one round trip. The GE
      * slot is included because {@code filledQuantity} is per-offer, so two CONCURRENT
      * same-item offers (different slots) can reach the same cumulative — without the
      * slot they would collide and the second fill would be dropped. A real re-report
@@ -203,11 +204,11 @@ public final class TransactionLogger
      * only for client-side send suppression; the sent idempotency key is unchanged.
      */
     static String normalizedDedupKey(String rsn, Integer roundTripId,
-                                     OfferRecord r, Type type)
+                                     OfferRecord r, Type type, int slotGeneration)
     {
         long cumulative = type == Type.PLACE ? 0 : r.getFilledQuantity();
         return rsn + ":" + r.getItemId() + ":" + r.isBuy() + ":" + r.getSlot()
-            + ":" + roundTripId + ":" + type + ":" + cumulative + ":" + r.getTotalQuantity() + ":" + r.getPrice();
+            + ":" + roundTripId + ":" + type + ":" + cumulative + ":" + slotGeneration;
     }
 
     private TransactionRequest.Builder baseBuilder(OfferRecord r,

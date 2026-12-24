@@ -61,8 +61,9 @@ public final class RoundTripLedger
          * mints a fresh offer_id for the same slot, so keying on offer_id would miss the re-feed.
          * Direction is part of the key because a buy and a sell reuse the same slot with independent
          * cumulatives. A slot's entry is reset when that slot's own offer completes (not on cycle
-         * close), so a still-filling sibling slot keeps its baseline. Lazily created so old persisted
-         * blobs deserialize.
+         * close), so a still-filling sibling slot keeps its baseline. A finished offer leaves its total
+         * negated: no baseline for the next offer, but proof to {@link #recordOfflineSell} that it was
+         * counted. Lazily created so old persisted blobs deserialize.
          */
         public Map<Integer, Integer> absorbedBySlotDir;
 
@@ -185,7 +186,7 @@ public final class RoundTripLedger
                     e.absorbedBySlotDir = new HashMap<>();
                 }
                 int key = slotKey(slot, isBuy);
-                int absorbed = e.absorbedBySlotDir.getOrDefault(key, 0);
+                int absorbed = Math.max(0, e.absorbedBySlotDir.getOrDefault(key, 0));
                 if (cumulativeQuantity == absorbed)
                 {
                     // Exactly the cumulative already folded in for this (slot, direction): a relog
@@ -232,8 +233,8 @@ public final class RoundTripLedger
             // still-open sibling — the ledger has no per-slot open/closed view otherwise.
             if (offerComplete && slot != null && e.absorbedBySlotDir != null)
             {
-                e.absorbedBySlotDir.remove(slot * 2);
-                e.absorbedBySlotDir.remove(slot * 2 + 1);
+                e.absorbedBySlotDir.remove(slotKey(slot, !isBuy));
+                e.absorbedBySlotDir.put(slotKey(slot, isBuy), -cumulativeQuantity);
             }
             return new FillResult(roundTripId, false, effectiveDelta);
         }
@@ -259,7 +260,28 @@ public final class RoundTripLedger
         }
     }
 
-    /** Forget the baseline of one offer that has just ended. */
+    /**
+     * Fold in a sell whose slot was gone at login, less whatever was already counted as it filled.
+     * A null slot means the offer was displaced while being watched, so it was counted already.
+     */
+    public void recordOfflineSell(String rsn, int itemId, Integer slot, int filledQuantity)
+    {
+        synchronized (lock)
+        {
+            if (rsn == null || slot == null)
+            {
+                return;
+            }
+            Map<Integer, Integer> absorbed = entryFor(rsn, itemId).absorbedBySlotDir;
+            int counted = absorbed == null ? 0 : Math.abs(absorbed.getOrDefault(slotKey(slot, false), 0));
+            if (filledQuantity > counted)
+            {
+                recordFill(rsn, itemId, false, filledQuantity - counted);
+            }
+        }
+    }
+
+    /** Forget the baseline of one offer that has just been collected. */
     public void releaseSlot(String rsn, int itemId, int slot, boolean isBuy)
     {
         synchronized (lock)

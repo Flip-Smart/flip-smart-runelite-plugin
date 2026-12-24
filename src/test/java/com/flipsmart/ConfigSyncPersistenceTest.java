@@ -12,6 +12,7 @@ import org.junit.Test;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * Closing RuneLite never calls a plugin's shutDown(); it posts ConfigSync and saves. Without saving
@@ -21,6 +22,7 @@ public class ConfigSyncPersistenceTest
 {
 	private OfflineSyncService offlineSync;
 	private OfferStore store;
+	private PlayerSession session;
 	private EventBus eventBus;
 
 	@Before
@@ -31,6 +33,9 @@ public class ConfigSyncPersistenceTest
 		store = new OfferStore();
 		set(plugin, "offlineSyncService", offlineSync);
 		set(plugin, "offerStore", store);
+		session = mock(PlayerSession.class);
+		when(session.isOfflineSyncCompleted()).thenReturn(true);
+		set(plugin, "session", session);
 		eventBus = new EventBus();
 		eventBus.register(plugin);
 	}
@@ -48,6 +53,15 @@ public class ConfigSyncPersistenceTest
 		store.apply(new OfferSignal(0, GrandExchangeOfferState.BUYING, 555, "i555", 10, 100, 5, 500L), 1000L);
 		eventBus.post(new ConfigSync());
 		verify(offlineSync).persistOfferState();
+	}
+
+	@Test
+	public void leavesThePreviousSessionsSaveAloneUntilTheOfflineSyncHasReadIt()
+	{
+		when(session.isOfflineSyncCompleted()).thenReturn(false);
+		store.apply(new OfferSignal(0, GrandExchangeOfferState.BUYING, 555, "i555", 10, 100, 5, 500L), 1000L);
+		eventBus.post(new ConfigSync());
+		verify(offlineSync, never()).persistOfferState();
 	}
 
 	@Test
