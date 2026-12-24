@@ -184,7 +184,7 @@ public final class RoundTripLedger
                 {
                     e.absorbedBySlotDir = new HashMap<>();
                 }
-                int key = slot * 2 + (isBuy ? 1 : 0);
+                int key = slotKey(slot, isBuy);
                 int absorbed = e.absorbedBySlotDir.getOrDefault(key, 0);
                 if (cumulativeQuantity == absorbed)
                 {
@@ -237,6 +237,44 @@ public final class RoundTripLedger
             }
             return new FillResult(roundTripId, false, effectiveDelta);
         }
+    }
+
+    /**
+     * Forget the baselines of offers no longer in a slot. {@link #recordFillGuarded} resets a slot only
+     * when an offer's last fill completes it, so an offer that ended without one (cancelled or collected
+     * part-filled) would have the next offer in that slot under-counted, leaving held above zero for good.
+     */
+    public void retainBaselines(String rsn, List<OfferRecord> liveOffers)
+    {
+        synchronized (lock)
+        {
+            byRsn.getOrDefault(rsn, Collections.emptyMap()).forEach((itemId, e) ->
+            {
+                if (e.absorbedBySlotDir != null)
+                {
+                    e.absorbedBySlotDir.keySet().removeIf(key -> liveOffers.stream().noneMatch(r ->
+                        r.getItemId() == itemId && r.getSlot() != null && slotKey(r.getSlot(), r.isBuy()) == key));
+                }
+            });
+        }
+    }
+
+    /** Forget the baseline of one offer that has just ended. */
+    public void releaseSlot(String rsn, int itemId, int slot, boolean isBuy)
+    {
+        synchronized (lock)
+        {
+            Entry e = byRsn.getOrDefault(rsn, Collections.emptyMap()).get(itemId);
+            if (e != null && e.absorbedBySlotDir != null)
+            {
+                e.absorbedBySlotDir.remove(slotKey(slot, isBuy));
+            }
+        }
+    }
+
+    private static int slotKey(int slot, boolean isBuy)
+    {
+        return slot * 2 + (isBuy ? 1 : 0);
     }
 
     /**

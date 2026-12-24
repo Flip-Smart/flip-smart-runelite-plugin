@@ -81,6 +81,7 @@ import net.runelite.client.chat.QueuedMessage;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.events.ConfigSync;
 import net.runelite.client.input.KeyManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
@@ -1130,6 +1131,20 @@ public class FlipSmartPlugin extends Plugin
 	public void onConfigChanged(ConfigChanged configChanged)
 	{
 		eventRouter.onConfigChanged(configChanged);
+	}
+
+	/**
+	 * RuneLite is about to save config: every few minutes, and as the client closes. Closing never
+	 * calls {@link #shutDown}, so without this a client closed while logged in, or killed, restarts
+	 * on the offers, fill marks and round trips it had at login.
+	 */
+	@Subscribe
+	public void onConfigSync(ConfigSync event)
+	{
+		if (!offerStore.export().isEmpty())
+		{
+			offlineSyncService.persistOfferState();
+		}
 	}
 
 	@Subscribe

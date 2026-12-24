@@ -4,9 +4,11 @@ import com.flipsmart.FlipSmartApiClient;
 import com.flipsmart.PlayerSession;
 import com.flipsmart.api.dto.Dtos.TransactionRequest;
 import com.flipsmart.domain.offer.OfferRecord;
+import com.flipsmart.domain.offer.OfferSignal;
 import com.flipsmart.domain.offer.OfferState;
 import com.flipsmart.domain.offer.OfferTransition;
 
+import net.runelite.api.GrandExchangeOfferState;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
@@ -57,7 +59,7 @@ public class TransactionLoggerTest
 
     private void deliverFill(OfferRecord r, int newlyFilled, long newlySpent)
     {
-        logger.onOfferEvent(new OfferEvent(OfferTransition.Kind.COMPLETED, r, newlyFilled, newlySpent, 1));
+        logger.onOfferEvent(new OfferEvent(OfferTransition.Kind.COMPLETED, r, newlyFilled, newlySpent, 1, r.getSlot()));
     }
 
     private List<TransactionRequest> sentRequests(int expectedCount)
@@ -172,5 +174,96 @@ public class TransactionLoggerTest
 
         deliverFill(completed(2L, 0, false, 10, 110, 2_000L), 10, 1_100L);
         assertEquals("a sell fill refreshes session P&L once the push resolves", 1, fired[0]);
+    }
+
+    private OfferRecord partial(long offerId, int slot, boolean buy, int filled, int total, OfferState state)
+    {
+        return OfferRecord.newOffer(offerId, slot, ITEM, "Abyssal whip", buy, total, 100, offerId * 1_000L)
+            .withFill(filled, filled * 100L, OfferState.PARTIAL_FILL, offerId * 1_000L + 1)
+            .withState(state, offerId * 1_000L + 2);
+    }
+
+    private void deliver(OfferTransition.Kind kind, OfferRecord r, int newlyFilled)
+    {
+        logger.onOfferEvent(new OfferEvent(kind, r, newlyFilled, newlyFilled * 100L, 1, 1));
+    }
+
+    /**
+     * Buy 100, sell 40, end that sell with no further fill, relist the other 60 in the same slot,
+     * then flip the item again. The relisted offer counts from zero, so it must not be measured
+     * against the 40 the finished offer had reached.
+     */
+    private void assertRelistClosesTheCycle(OfferTransition.Kind endKind, OfferState endState)
+    {
+        deliverFill(completed(1L, 0, true, 100, 100, 1_000L), 100, 10_000L);
+        deliver(OfferTransition.Kind.FILLED_DELTA, partial(2L, 1, false, 40, 100, OfferState.PARTIAL_FILL), 40);
+        deliver(endKind, partial(2L, 1, false, 40, 100, endState), 0);
+        deliverFill(completed(3L, 1, false, 60, 100, 3_000L), 60, 6_000L);
+        deliverFill(completed(4L, 0, true, 100, 100, 4_000L), 100, 10_000L);
+
+        List<TransactionRequest> sent = sentRequests(4);
+        assertEquals("the relisted sell belongs to the first flip",
+            sent.get(0).roundTripId, sent.get(2).roundTripId);
+        assertEquals("the next flip gets its own id",
+            sent.get(0).roundTripId + 1, (int) sent.get(3).roundTripId);
+    }
+
+    @Test
+    public void relistAfterACancelWithNoNewFill_closesTheCycle()
+    {
+        assertRelistClosesTheCycle(OfferTransition.Kind.CANCELLED, OfferState.CANCELLED_PARTIAL);
+    }
+
+    @Test
+    public void relistAfterACollectWithNoObservedCancel_closesTheCycle()
+    {
+        assertRelistClosesTheCycle(OfferTransition.Kind.COLLECTED, OfferState.COLLECTED);
+    }
+
+    @Test
+    public void relistFillingToTheCancelledOffersQuantity_isStillForwarded()
+    {
+        deliverFill(completed(1L, 0, true, 80, 100, 1_000L), 80, 8_000L);
+        deliver(OfferTransition.Kind.FILLED_DELTA, partial(2L, 1, false, 40, 80, OfferState.PARTIAL_FILL), 40);
+        deliver(OfferTransition.Kind.CANCELLED, partial(2L, 1, false, 40, 80, OfferState.CANCELLED_PARTIAL), 0);
+        deliver(OfferTransition.Kind.COLLECTED, partial(2L, 1, false, 40, 80, OfferState.COLLECTED), 0);
+        deliverFill(completed(3L, 1, false, 40, 100, 3_000L), 40, 4_000L);
+
+        assertEquals(3, sentRequests(3).size());
+    }
+
+    private static OfferSignal signal(int slot, GrandExchangeOfferState state, int sold, int total)
+    {
+        return new OfferSignal(slot, state, ITEM, "Abyssal whip", total, 100, sold, sold * 100L);
+    }
+
+    /** Through the real store: two flips back to back, each sell cancelled part-filled and relisted. */
+    @Test
+    public void backToBackFlipsWithRelistedSells_getDifferentIds()
+    {
+        OfferStore store = new OfferStore();
+        store.addListener(logger::onOfferEvent);
+        long now = 1_000L;
+        for (int flip = 0; flip < 2; flip++)
+        {
+            store.apply(signal(0, GrandExchangeOfferState.BUYING, 0, 2), now++);
+            store.apply(signal(0, GrandExchangeOfferState.BOUGHT, 2, 2), now++);
+            store.apply(signal(0, GrandExchangeOfferState.EMPTY, 0, 0), now++);
+            store.apply(signal(1, GrandExchangeOfferState.SELLING, 0, 2), now++);
+            store.apply(signal(1, GrandExchangeOfferState.SELLING, 1, 2), now++);
+            store.apply(signal(1, GrandExchangeOfferState.CANCELLED_SELL, 1, 2), now++);
+            store.apply(signal(1, GrandExchangeOfferState.EMPTY, 0, 0), now++);
+            store.apply(signal(1, GrandExchangeOfferState.SELLING, 0, 1), now++);
+            store.apply(signal(1, GrandExchangeOfferState.SOLD, 1, 1), now++);
+            store.apply(signal(1, GrandExchangeOfferState.EMPTY, 0, 0), now++);
+        }
+
+        ArgumentCaptor<TransactionRequest> cap = ArgumentCaptor.forClass(TransactionRequest.class);
+        verify(apiClient, org.mockito.Mockito.atLeastOnce()).recordTransactionAsync(cap.capture());
+        List<Integer> fillIds = cap.getAllValues().stream()
+            .filter(t -> t.idempotencyKey.contains(":FILL:"))
+            .map(t -> (int) t.roundTripId)
+            .collect(java.util.stream.Collectors.toList());
+        assertEquals("every fill sent, one id per flip", java.util.Arrays.asList(1, 1, 1, 2, 2, 2), fillIds);
     }
 }

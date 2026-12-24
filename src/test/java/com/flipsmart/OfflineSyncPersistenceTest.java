@@ -1303,6 +1303,33 @@ public class OfflineSyncPersistenceTest
 			(int) ledger.peekRoundTripId("Zezima", 555));
 	}
 
+	/** A sell cancelled while offline ends unseen, so its slot baseline must not outlive it. */
+	@Test
+	public void offlineSyncForgetsBaselinesOfOffersNoLongerInASlot()
+	{
+		when(session.getRsn()).thenReturn("Zezima");
+		when(session.isOfflineSyncCompleted()).thenReturn(false);
+		// Slot 1 sell (key 2) died offline at 40; slot 2 sell (key 4) is still live at 10.
+		configStore.put("roundTripLedger_Zezima",
+			"{\"555\":{\"heldQuantity\":70,\"cycleId\":1,\"absorbedBySlotDir\":{\"2\":40,\"4\":10}}}");
+		OfferRecord live = OfferRecord.newOffer(7L, 2, 555, "i555", false, 20, 100, 1000L)
+			.withFill(10, 1000L, OfferState.PARTIAL_FILL, 2000L);
+		configStore.put("persistedOffers_Zezima", new Gson().toJson(Collections.singletonList(live)));
+		GrandExchangeOffer liveOffer = geOffer(555, GrandExchangeOfferState.SELLING, 20, 100);
+		when(itemManager.getItemComposition(anyInt())).thenAnswer(inv -> itemComp("i555"));
+		when(client.getGrandExchangeOffers()).thenReturn(new GrandExchangeOffer[]{null, null, liveOffer});
+
+		service.preloadPersistedOffers();
+		service.syncOfflineFills();
+
+		// Live slot keeps its baseline (10 -> 20 is 10 more); the dead slot restarts at zero.
+		ledger.recordFill("Zezima", 555, 2, false, 10, 20, true);
+		assertEquals(60, ledger.heldQuantity("Zezima", 555));
+		ledger.recordFill("Zezima", 555, 1, false, 60, 60, true);
+		assertEquals(0, ledger.heldQuantity("Zezima", 555));
+		assertEquals(2, (int) ledger.peekRoundTripId("Zezima", 555));
+	}
+
 	private static GrandExchangeOffer geOffer(int itemId, GrandExchangeOfferState state, int total, int price)
 	{
 		GrandExchangeOffer o = mock(GrandExchangeOffer.class);

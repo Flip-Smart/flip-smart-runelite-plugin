@@ -761,6 +761,7 @@ public class OfflineSyncService
 		// an offline fill is by definition a change it did not see, so comparing that against a
 		// marker written on every sync failed every genuine offline fill.
 		terminaliseOffered(plan.offlineCollected, now);
+		roundTripLedger.retainBaselines(ledgerRsn, offerStore.liveOffers());
 
 		pruneStaleCollectedItems();
 		clearLegacyCollectedKeys();

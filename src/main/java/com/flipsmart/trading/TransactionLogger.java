@@ -5,6 +5,7 @@ import com.flipsmart.PlayerSession;
 import com.flipsmart.api.dto.Dtos.TransactionRequest;
 import com.flipsmart.domain.offer.OfferRecord;
 import com.flipsmart.domain.offer.OfferState;
+import com.flipsmart.domain.offer.OfferTransition;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -106,6 +107,11 @@ public final class TransactionLogger
                 // COLLECTED, NONE, REJECTED — nothing to record
                 break;
         }
+        // After recording, so an ending that did carry fills has already been measured.
+        if (e.kind == OfferTransition.Kind.CANCELLED || e.kind == OfferTransition.Kind.COLLECTED)
+        {
+            roundTripLedger.releaseSlot(rsnSupplier.get().orElse(null), e.record.getItemId(), e.slot, e.record.isBuy());
+        }
     }
 
     private void recordPlacement(OfferRecord r, int slotGeneration)
@@ -187,7 +193,9 @@ public final class TransactionLogger
 
     /**
      * Identity of a logical fill/placement that survives Collect-driven offer_id and
-     * timestamp churn: {@code rsn:itemId:isBuy:slot:roundTrip:TYPE:cumulative}. The GE
+     * timestamp churn: {@code rsn:itemId:isBuy:slot:roundTrip:TYPE:cumulative:total:price}.
+     * Total and price tell a re-report from a relist of the unsold remainder, which can reach
+     * the same cumulative in the same slot and round trip. The GE
      * slot is included because {@code filledQuantity} is per-offer, so two CONCURRENT
      * same-item offers (different slots) can reach the same cumulative — without the
      * slot they would collide and the second fill would be dropped. A real re-report
@@ -199,7 +207,7 @@ public final class TransactionLogger
     {
         long cumulative = type == Type.PLACE ? 0 : r.getFilledQuantity();
         return rsn + ":" + r.getItemId() + ":" + r.isBuy() + ":" + r.getSlot()
-            + ":" + roundTripId + ":" + type + ":" + cumulative;
+            + ":" + roundTripId + ":" + type + ":" + cumulative + ":" + r.getTotalQuantity() + ":" + r.getPrice();
     }
 
     private TransactionRequest.Builder baseBuilder(OfferRecord r,
