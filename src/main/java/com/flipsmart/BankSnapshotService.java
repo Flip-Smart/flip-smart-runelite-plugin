@@ -23,7 +23,9 @@ import net.runelite.client.game.ItemManager;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Handles bank snapshot capture and submission to the API.
@@ -266,6 +268,40 @@ public class BankSnapshotService
 			out.add(new BankItemId(itemManager.canonicalize(itemId), quantity));
 		}
 		return out;
+	}
+
+	/**
+	 * Quantity owned of every item the client can see: bank, inventory, worn gear and GE slots. Null when
+	 * any of those cannot be read, since a missing source would look like missing items. Stock already
+	 * collected from a live offer counts twice, which only errs towards still owning it.
+	 */
+	public Map<Integer, Long> visibleQuantities()
+	{
+		ItemContainer bank = client.getItemContainer(InventoryID.BANK);
+		GrandExchangeOffer[] offers = client.getGrandExchangeOffers();
+		if (bank == null || bank.getItems().length == 0 || offers == null
+			|| client.getItemContainer(InventoryID.INVENTORY) == null)
+		{
+			return null;
+		}
+		List<BankItemId> items = collectItemIds(bank.getItems());
+		items.addAll(collectInventoryItems());
+		items.addAll(collectGearItems());
+		Map<Integer, Long> owned = new HashMap<>();
+		for (BankItemId item : items)
+		{
+			owned.merge(item.itemId, (long) item.quantity, Long::sum);
+		}
+		for (GrandExchangeOffer offer : offers)
+		{
+			if (offer != null && offer.getState() != GrandExchangeOfferState.EMPTY)
+			{
+				int filled = offer.getQuantitySold();
+				owned.merge(offer.getItemId(), (long) (OfferSignal.isBuyState(offer.getState())
+					? filled : offer.getTotalQuantity() - filled), Long::sum);
+			}
+		}
+		return owned;
 	}
 
 	/**

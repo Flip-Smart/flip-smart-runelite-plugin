@@ -33,6 +33,7 @@ import net.runelite.api.events.WorldChanged;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.gameval.VarbitID;
+import net.runelite.api.widgets.Widget;
 import net.runelite.client.events.ConfigChanged;
 
 /**
@@ -62,6 +63,7 @@ public class EventRouter
 	private final GeOfferDescriptionService geOfferDescriptionService;
 	private final GrandExchangeTracker grandExchangeTracker;
 	private final OfferStore offerStore;
+	private boolean bankChanged;
 
 	public EventRouter(FlipSmartPlugin plugin, Client client, FlipSmartConfig config,
 		PlayerSession session, OfflineSyncService offlineSyncService,
@@ -164,6 +166,17 @@ public class EventRouter
 	public void onGameTick(GameTick event)
 	{
 		plugin.onGameTickHandler(event);
+		// By the tick, everything a withdrawal or deposit moved has landed; on the bank event alone the
+		// items can be in neither container. An unopened bank's contents may be stale.
+		if (bankChanged)
+		{
+			bankChanged = false;
+			Widget bank = client.getWidget(InterfaceID.BANKMAIN, 0);
+			if (bank != null && !bank.isHidden())
+			{
+				offlineSyncService.capHeldToOwned(bankSnapshotService.visibleQuantities());
+			}
+		}
 	}
 
 	public void onItemContainerChanged(ItemContainerChanged event)
@@ -178,6 +191,7 @@ public class EventRouter
 
 		if (containerId == InventoryID.BANK.getId())
 		{
+			bankChanged = true;
 			session.setBankGp(FlipSmartPlugin.gpIn(event.getItemContainer()));
 			bankSnapshotService.onBankContainerChanged(plugin.getCurrentRsnSafe().orElse(null));
 		}

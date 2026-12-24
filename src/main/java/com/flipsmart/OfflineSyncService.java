@@ -363,6 +363,15 @@ public class OfflineSyncService
 		return false;
 	}
 
+	/** Correct held quantities against what the player owns; null means it could not be read. */
+	public void capHeldToOwned(Map<Integer, Long> owned)
+	{
+		if (owned != null && session.isOfflineSyncCompleted())
+		{
+			roundTripLedger.capHeld(resolvePersistenceRsn(), owned);
+		}
+	}
+
 	/** Currently-live buy offers with at least one filled unit — a stale unmatched position. */
 	private List<OfferRecord> liveUnmatchedBuys()
 	{

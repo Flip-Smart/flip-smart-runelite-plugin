@@ -1384,4 +1384,19 @@ public class OfflineSyncPersistenceTest
 	{
 		return new com.flipsmart.domain.offer.OfferSignal(slot, s, itemId, "i" + itemId, total, 100, sold, (long) sold * 100);
 	}
+
+	@Test
+	public void heldIsCappedOnlyOnceSyncedAndOnlyWhenOwnedStockIsKnown()
+	{
+		when(session.getRsn()).thenReturn("Zezima");
+		ledger.recordFill("Zezima", 555, true, 40);
+
+		service.capHeldToOwned(Collections.emptyMap());
+		assertEquals("offline sync still pending", 40, ledger.heldQuantity("Zezima", 555));
+		when(session.isOfflineSyncCompleted()).thenReturn(true);
+		service.capHeldToOwned(null);
+		assertEquals("owned stock unreadable", 40, ledger.heldQuantity("Zezima", 555));
+		service.capHeldToOwned(Collections.emptyMap());
+		assertEquals(0, ledger.heldQuantity("Zezima", 555));
+	}
 }

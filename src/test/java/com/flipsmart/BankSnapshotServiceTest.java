@@ -1,5 +1,8 @@
 package com.flipsmart;
 
+import static org.junit.Assert.assertNull;
+import net.runelite.api.GrandExchangeOfferState;
+import net.runelite.api.GrandExchangeOffer;
 import com.flipsmart.api.dto.Dtos.BankItem;
 import com.flipsmart.api.dto.Dtos.BankItemId;
 import com.flipsmart.api.dto.Dtos.BankSnapshotResponse;
@@ -314,5 +317,57 @@ public class BankSnapshotServiceTest
 		service.onBankContainerChanged(RSN);
 
 		verify(apiClient, times(2)).createBankSnapshotAsync(anyString(), anyList(), anyList(), anyList(), anyLong());
+	}
+
+	private static ItemContainer holding(Item... items)
+	{
+		ItemContainer c = mock(ItemContainer.class);
+		when(c.getItems()).thenReturn(items);
+		return c;
+	}
+
+	private static GrandExchangeOffer offer(GrandExchangeOfferState state, int filled, int total)
+	{
+		GrandExchangeOffer o = mock(GrandExchangeOffer.class);
+		when(o.getState()).thenReturn(state);
+		when(o.getItemId()).thenReturn(4151);
+		when(o.getQuantitySold()).thenReturn(filled);
+		when(o.getTotalQuantity()).thenReturn(total);
+		return o;
+	}
+
+	@Test
+	public void visibleQuantitiesAddsUpEverywhereAnItemCanBe()
+	{
+		ItemContainer bankOf = holding(new Item(4151, 1));
+		ItemContainer inventory = holding(new Item(4152, 10));
+		ItemContainer gear = holding(new Item(4151, 100));
+		GrandExchangeOffer buy = offer(GrandExchangeOfferState.BUYING, 1_000, 9_000);
+		GrandExchangeOffer sell = offer(GrandExchangeOfferState.CANCELLED_SELL, 5_000, 25_000);
+		when(client.getItemContainer(InventoryID.BANK)).thenReturn(bankOf);
+		when(client.getItemContainer(InventoryID.INVENTORY)).thenReturn(inventory);
+		when(client.getItemContainer(InventoryID.EQUIPMENT)).thenReturn(gear);
+		when(client.getGrandExchangeOffers()).thenReturn(new GrandExchangeOffer[]{buy, null, sell});
+		when(itemManager.canonicalize(4152)).thenReturn(4151);
+
+		assertEquals(21_111L, (long) service.visibleQuantities().get(4151));
+	}
+
+	@Test
+	public void visibleQuantitiesIsUnknownWhenASourceCannotBeRead()
+	{
+		when(client.getGrandExchangeOffers()).thenReturn(new GrandExchangeOffer[0]);
+		assertNull("no inventory", service.visibleQuantities());
+
+		ItemContainer inventory = holding();
+		when(client.getItemContainer(InventoryID.INVENTORY)).thenReturn(inventory);
+		assertEquals(25_000L, (long) service.visibleQuantities().get(995));
+
+		when(client.getGrandExchangeOffers()).thenReturn(null);
+		assertNull("no GE slots", service.visibleQuantities());
+
+		when(client.getGrandExchangeOffers()).thenReturn(new GrandExchangeOffer[0]);
+		when(client.getItemContainer(InventoryID.BANK)).thenReturn(null);
+		assertNull("no bank", service.visibleQuantities());
 	}
 }

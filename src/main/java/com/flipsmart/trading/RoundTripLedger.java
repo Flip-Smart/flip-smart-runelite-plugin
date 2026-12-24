@@ -212,12 +212,7 @@ public final class RoundTripLedger
             }
             if (closed)
             {
-                e.cycleId++;
-                // The position is gone, so its cost basis goes with it — otherwise the next cycle
-                // would inherit the average of stock that has already been sold.
-                e.boughtQuantity = 0;
-                e.boughtSpent = 0L;
-                e.recentLots = null;
+                closeCycle(e);
                 e.lastClosingFingerprint = fingerprint;
             }
             else
@@ -291,6 +286,38 @@ public final class RoundTripLedger
             {
                 e.absorbedBySlotDir.remove(slotKey(slot, isBuy));
             }
+        }
+    }
+
+    /** The position is gone, so its cost basis goes with it: the next cycle must not inherit it. */
+    private static void closeCycle(Entry e)
+    {
+        e.cycleId++;
+        e.boughtQuantity = 0;
+        e.boughtSpent = 0L;
+        e.recentLots = null;
+    }
+
+    /**
+     * Lower each held quantity to what the player owns, closing the cycle where that is nothing. Repairs
+     * a held left too high by sales this client never saw. Never raises one: owned stock need not be a flip.
+     */
+    public void capHeld(String rsn, Map<Integer, Long> owned)
+    {
+        synchronized (lock)
+        {
+            byRsn.getOrDefault(rsn, Collections.emptyMap()).forEach((itemId, e) ->
+            {
+                long have = owned.getOrDefault(itemId, 0L);
+                if (e.heldQuantity > have)
+                {
+                    e.heldQuantity = (int) have;
+                    if (have == 0)
+                    {
+                        closeCycle(e);
+                    }
+                }
+            });
         }
     }
 
