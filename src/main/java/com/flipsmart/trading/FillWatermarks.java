@@ -62,6 +62,12 @@ public final class FillWatermarks
 		return new Delta((int) (raisedFilled - priorFilled), raisedSpent - priorSpent);
 	}
 
+	public synchronized long filledMark(OfferIdentity id)
+	{
+		long[] mark = marks.get(id.toString());
+		return mark == null ? 0L : mark[FILLED];
+	}
+
 	public void clear()
 	{
 		synchronized (this)

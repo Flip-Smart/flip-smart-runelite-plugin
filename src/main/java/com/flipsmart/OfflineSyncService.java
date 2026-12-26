@@ -723,7 +723,11 @@ public class OfflineSyncService
 			log.debug("Loaded {} persisted offers, comparing with {} store-live and {} client slots",
 				persistedRecords.size(), currentOffers.size(), liveSlots.size());
 		}
-		OfferReconciler.Plan plan = OfferReconciler.reconcile(persistedRecords, liveSlots, now);
+		// The blob can predate the login burst, so a replaced record may still claim the slot here.
+		List<OfferRecord> unreplaced = new ArrayList<>(persistedRecords);
+		unreplaced.replaceAll(r -> liveSlots.stream().anyMatch(live ->
+			r.getSlot() != null && r.getSlot() == live.slot && r.isReplacedBy(live)) ? r.withSlot(null) : r);
+		OfferReconciler.Plan plan = OfferReconciler.reconcile(unreplaced, liveSlots, now);
 
 		// Restore original timestamps on still-live offers whose persisted record is older.
 		for (OfferRecord reattached : plan.reattached)

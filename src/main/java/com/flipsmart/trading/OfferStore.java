@@ -67,6 +67,7 @@ public final class OfferStore
     public OfferTransition apply(OfferSignal signal, long now)
     {
         OfferTransition t;
+        OfferEvent ended = null;
         OfferEvent event;
         List<Consumer<OfferEvent>> snapshot;
         synchronized (this)
@@ -85,6 +86,21 @@ public final class OfferStore
             boolean staleOccupant = current != null
                 && carriesOfferIdentity(signal.geState)
                 && (current.getItemId() != signal.itemId || current.isBuy() != signal.isBuy());
+
+            if (current != null && current.isReplacedBy(signal))
+            {
+                staleOccupant = true;
+                int ending = fillWatermarks.generationFor(signal.slot);
+                // A mark already past the old size means the new order was counted before a stale record
+                // was restored over it, so it must keep that mark rather than start from zero again.
+                if (fillWatermarks.filledMark(OfferIdentity.of(signal.slot, signal.itemId, signal.isBuy(), ending))
+                    <= current.getTotalQuantity())
+                {
+                    ended = new OfferEvent(OfferTransition.Kind.COLLECTED,
+                        current.withState(OfferState.COLLECTED, now), 0, 0, ending, signal.slot);
+                    fillWatermarks.advanceGeneration(signal.slot);
+                }
+            }
 
             if (staleOccupant)
             {
@@ -137,6 +153,10 @@ public final class OfferStore
 
         for (Consumer<OfferEvent> l : snapshot)
         {
+            if (ended != null)
+            {
+                l.accept(ended);
+            }
             l.accept(event);
         }
         return t;

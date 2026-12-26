@@ -1479,4 +1479,69 @@ public class OfflineSyncPersistenceTest
 		assertEquals(50, ledger.heldQuantity("Zezima", 555));
 		assertEquals(1, (int) ledger.peekRoundTripId("Zezima", 555));
 	}
+
+	/** Log in to a same-item order that took over slot 1 while offline, its slot readable at preload or not. */
+	private void replacedOffline(boolean slotsReadable, com.flipsmart.domain.offer.OfferSignal before, int filledNow)
+	{
+		wireLiveLogger();
+		tradeLive(before);
+		GrandExchangeOffer now = filled(before.isBuy() ? GrandExchangeOfferState.BOUGHT : GrandExchangeOfferState.SOLD, filledNow);
+		restartWith(slotsReadable ? new GrandExchangeOffer[]{null, now} : new GrandExchangeOffer[0]);
+		when(client.getGrandExchangeOffers()).thenReturn(new GrandExchangeOffer[]{null, now});
+		store.apply(at(1, now.getState(), filledNow, filledNow), 9000L);
+		service.syncOfflineFills();
+	}
+
+	private void assertReplacementTrackedOnItsOwn()
+	{
+		OfferRecord live = store.bySlot(1);
+		assertEquals(50, live.getTotalQuantity());
+		OfferRecord old = store.forItem(555).stream()
+			.filter(r -> r.getOfferId() != live.getOfferId()).findFirst().orElseThrow(AssertionError::new);
+		assertEquals(OfferState.COLLECTED, old.getState());
+		assertEquals("one live record per slot", 1, store.liveOffers().size());
+	}
+
+	@Test
+	public void buyReplacedOfflineByABiggerOne_isHeldInFull()
+	{
+		for (boolean readable : new boolean[]{true, false})
+		{
+			setUp();
+			replacedOffline(readable, at(1, GrandExchangeOfferState.BOUGHT, 30, 30), 50);
+			assertReplacementTrackedOnItsOwn();
+			assertEquals(80, ledger.heldQuantity("Zezima", 555));
+		}
+	}
+
+	@Test
+	public void partFilledBuyReplacedOffline_doesNotShortTheNewOne()
+	{
+		replacedOffline(false, at(1, GrandExchangeOfferState.BUYING, 10, 30), 50);
+		assertReplacementTrackedOnItsOwn();
+		assertEquals(60, ledger.heldQuantity("Zezima", 555));
+	}
+
+	@Test
+	public void sellReplacedOffline_isSubtractedOncePerOrder()
+	{
+		wireLiveLogger();
+		tradeLive(at(0, GrandExchangeOfferState.BOUGHT, 200, 200), at(0, GrandExchangeOfferState.EMPTY, 0, 0));
+		tradeLive(at(1, GrandExchangeOfferState.SOLD, 30, 30));
+		GrandExchangeOffer now = filled(GrandExchangeOfferState.SOLD, 50);
+		restartWith(null, now);
+		tradeLive(at(1, GrandExchangeOfferState.SOLD, 50, 50));
+		service.syncOfflineFills();
+		assertEquals(120, ledger.heldQuantity("Zezima", 555));
+	}
+
+	@Test
+	public void replacementDoesNotInheritTheOldOrdersAge()
+	{
+		replacedOffline(false, at(1, GrandExchangeOfferState.BOUGHT, 30, 30), 50);
+		OfferRecord live = store.bySlot(1);
+		OfferRecord old = store.forItem(555).stream()
+			.filter(r -> r.getOfferId() != live.getOfferId()).findFirst().orElseThrow(AssertionError::new);
+		assertTrue(live.getCreatedAtMillis() > old.getCreatedAtMillis());
+	}
 }
