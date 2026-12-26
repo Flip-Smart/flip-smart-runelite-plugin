@@ -1544,4 +1544,34 @@ public class OfflineSyncPersistenceTest
 			.filter(r -> r.getOfferId() != live.getOfferId()).findFirst().orElseThrow(AssertionError::new);
 		assertTrue(live.getCreatedAtMillis() > old.getCreatedAtMillis());
 	}
+
+	/** The size carried over from the live order must not make the sync end the record still in use. */
+	@Test
+	public void orderThatOutgrowsItsSavedSizeBeforeTheSync_staysLive()
+	{
+		wireLiveLogger();
+		tradeLive(at(1, GrandExchangeOfferState.BUYING, 10, 30));
+		restartWith();
+		tradeLive(at(1, GrandExchangeOfferState.BUYING, 20, 50), at(1, GrandExchangeOfferState.BOUGHT, 50, 50));
+		GrandExchangeOffer now = filled(GrandExchangeOfferState.BOUGHT, 50);
+		when(client.getGrandExchangeOffers()).thenReturn(new GrandExchangeOffer[]{null, now});
+		service.syncOfflineFills();
+		assertEquals(50, store.bySlot(1).getTotalQuantity());
+		assertEquals(OfferState.FILLED, store.bySlot(1).getState());
+		assertEquals(50, ledger.heldQuantity("Zezima", 555));
+	}
+
+	@Test
+	public void replacedSell_sendsNoPhantomSaleOnTheNextLogin()
+	{
+		wireLiveLogger();
+		tradeLive(at(1, GrandExchangeOfferState.SOLD, 30, 30), at(1, GrandExchangeOfferState.SELLING, 20, 100),
+			at(1, GrandExchangeOfferState.SELLING, 25, 100), at(1, GrandExchangeOfferState.SELLING, 31, 100));
+		GrandExchangeOffer now = geOffer(555, GrandExchangeOfferState.SELLING, 100, 100);
+		when(now.getQuantitySold()).thenReturn(31);
+		restartWith(null, now);
+		service.syncOfflineFills();
+		org.mockito.Mockito.verify(transactionLogger, org.mockito.Mockito.never())
+			.recordOfflineSellFill(org.mockito.ArgumentMatchers.argThat(r -> r.getFilledQuantity() != 30));
+	}
 }

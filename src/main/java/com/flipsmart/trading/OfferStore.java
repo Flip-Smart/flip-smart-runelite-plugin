@@ -67,7 +67,6 @@ public final class OfferStore
     public OfferTransition apply(OfferSignal signal, long now)
     {
         OfferTransition t;
-        OfferEvent ended = null;
         OfferEvent event;
         List<Consumer<OfferEvent>> snapshot;
         synchronized (this)
@@ -84,22 +83,19 @@ public final class OfferStore
             // EMPTY is the only state exempt: it carries no item/direction of its own and
             // legitimately targets the existing record to terminalise it via collect.
             boolean staleOccupant = current != null
-                && carriesOfferIdentity(signal.geState)
+                && signal.geState != GrandExchangeOfferState.EMPTY
                 && (current.getItemId() != signal.itemId || current.isBuy() != signal.isBuy());
 
-            if (current != null && current.isReplacedBy(signal))
+            // A mark already past the old size means the new order was counted before a stale record was
+            // restored over it, so it must keep that mark rather than start from zero again.
+            // Not covered: a new order counted below the old size, which the restored record's own mark hides.
+            boolean replaced = current != null && current.isReplacedBy(signal)
+                && fillWatermarks.filledMark(OfferIdentity.of(signal.slot, signal.itemId, signal.isBuy(),
+                    fillWatermarks.generationFor(signal.slot))) <= current.getTotalQuantity();
+            if (replaced)
             {
                 staleOccupant = true;
-                int ending = fillWatermarks.generationFor(signal.slot);
-                // A mark already past the old size means the new order was counted before a stale record
-                // was restored over it, so it must keep that mark rather than start from zero again.
-                if (fillWatermarks.filledMark(OfferIdentity.of(signal.slot, signal.itemId, signal.isBuy(), ending))
-                    <= current.getTotalQuantity())
-                {
-                    ended = new OfferEvent(OfferTransition.Kind.COLLECTED,
-                        current.withState(OfferState.COLLECTED, now), 0, 0, ending, signal.slot);
-                    fillWatermarks.advanceGeneration(signal.slot);
-                }
+                fillWatermarks.advanceGeneration(signal.slot);
             }
 
             if (staleOccupant)
@@ -147,34 +143,15 @@ public final class OfferStore
                 fillWatermarks.advanceGeneration(signal.slot);
             }
 
-            event = new OfferEvent(t.kind, t.record, delta.quantity, delta.spent, generation, signal.slot);
+            event = new OfferEvent(t.kind, t.record, delta.quantity, delta.spent, generation, signal.slot, replaced);
             snapshot = new ArrayList<>(listeners);
         }
 
         for (Consumer<OfferEvent> l : snapshot)
         {
-            if (ended != null)
-            {
-                l.accept(ended);
-            }
             l.accept(event);
         }
         return t;
-    }
-
-    /**
-     * A GE state that reports an item and a side, as opposed to EMPTY, which reports neither.
-     * Includes cancellations: a cancelled slot still names the item and direction it cancelled,
-     * so a mismatch against the tracked order means it belongs to a different offer entirely.
-     */
-    private static boolean carriesOfferIdentity(GrandExchangeOfferState state)
-    {
-        return state == GrandExchangeOfferState.BUYING
-            || state == GrandExchangeOfferState.SELLING
-            || state == GrandExchangeOfferState.BOUGHT
-            || state == GrandExchangeOfferState.SOLD
-            || state == GrandExchangeOfferState.CANCELLED_BUY
-            || state == GrandExchangeOfferState.CANCELLED_SELL;
     }
 
     /** Live offer currently occupying {@code slot} (0–7), or {@code null} if the slot is empty. */

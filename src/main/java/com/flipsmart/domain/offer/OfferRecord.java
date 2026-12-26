@@ -2,7 +2,8 @@ package com.flipsmart.domain.offer;
 
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import net.runelite.api.GrandExchangeOfferState;
+
+import static net.runelite.api.GrandExchangeOfferState.*;
 
 /** One Grand Exchange order's full lifecycle. Immutable: transitions return a new instance. */
 @Getter
@@ -77,15 +78,26 @@ public final class OfferRecord
     }
 
     /**
-     * True when {@code live} has filled more than this order's whole size, so it must be a later order
-     * for the same item. A differing size or price alone is not proof: both can be re-read differently.
+     * True when {@code live} must be a later order for the same item: it filled more than this order's
+     * whole size, or differs in size with fewer fills. A differing size alone is not treated as proof.
      */
     public boolean isReplacedBy(OfferSignal live)
     {
-        return live.geState != GrandExchangeOfferState.CANCELLED_BUY
-            && live.geState != GrandExchangeOfferState.CANCELLED_SELL
+        return live.geState != EMPTY
+            && live.geState != CANCELLED_BUY
+            && live.geState != CANCELLED_SELL
             && itemId == live.itemId && buy == live.isBuy()
-            && totalQuantity > 0 && live.quantitySold > totalQuantity;
+            && totalQuantity > 0 && live.totalQuantity > 0
+            && (live.quantitySold > totalQuantity
+                || (live.totalQuantity != totalQuantity && live.quantitySold < filledQuantity));
+    }
+
+    /** Fills taken from an order of another size bring that size along, so they cannot be split off again later. */
+    public OfferRecord withTotalQuantity(int size)
+    {
+        return size <= 0 || size == totalQuantity ? this
+            : new OfferRecord(offerId, slot, itemId, itemName, buy, size, price,
+                filledQuantity, spent, state, createdAtMillis, completedAtMillis, lastActivityAtMillis, offerStage);
     }
 
     public OfferRecord withState(OfferState newState, long now)

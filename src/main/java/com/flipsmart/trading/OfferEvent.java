@@ -16,9 +16,17 @@ public final class OfferEvent
     public final int slotGeneration;
     /** Slot the signal came from. A finished record no longer carries one. */
     public final int slot;
+    /** This order took over from one for the same item whose ending was never seen. */
+    public final boolean replaces;
 
     public OfferEvent(OfferTransition.Kind kind, OfferRecord record, int newlyFilledQuantity, long newlySpent,
         int slotGeneration, int slot)
+    {
+        this(kind, record, newlyFilledQuantity, newlySpent, slotGeneration, slot, false);
+    }
+
+    OfferEvent(OfferTransition.Kind kind, OfferRecord record, int newlyFilledQuantity, long newlySpent,
+        int slotGeneration, int slot, boolean replaces)
     {
         this.kind = kind;
         this.record = record;
@@ -26,5 +34,6 @@ public final class OfferEvent
         this.newlySpent = newlySpent;
         this.slotGeneration = slotGeneration;
         this.slot = slot;
+        this.replaces = replaces;
     }
 }

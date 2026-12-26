@@ -64,8 +64,7 @@ public final class FillWatermarks
 
 	public synchronized long filledMark(OfferIdentity id)
 	{
-		long[] mark = marks.get(id.toString());
-		return mark == null ? 0L : mark[FILLED];
+		return marks.getOrDefault(id.toString(), new long[2])[FILLED];
 	}
 
 	public void clear()

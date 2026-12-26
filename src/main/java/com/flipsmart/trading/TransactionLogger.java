@@ -79,6 +79,10 @@ public final class TransactionLogger
 
     public void onOfferEvent(OfferEvent e)
     {
+        if (e.replaces)
+        {
+            roundTripLedger.finishSlot(rsnSupplier.get().orElse(null), e.record.getItemId(), e.slot, e.record.isBuy());
+        }
         switch (e.kind)
         {
             case PLACED:
