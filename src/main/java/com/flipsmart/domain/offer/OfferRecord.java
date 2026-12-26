@@ -83,21 +83,19 @@ public final class OfferRecord
      */
     public boolean isReplacedBy(OfferSignal live)
     {
-        return live.geState != EMPTY
-            && live.geState != CANCELLED_BUY
-            && live.geState != CANCELLED_SELL
+        return live.geState != EMPTY && live.geState != CANCELLED_BUY && live.geState != CANCELLED_SELL
             && itemId == live.itemId && buy == live.isBuy()
-            && totalQuantity > 0 && live.totalQuantity > 0
+            && live.totalQuantity > 0
             && (live.quantitySold > totalQuantity
-                || (live.totalQuantity != totalQuantity && live.quantitySold < filledQuantity));
+                || live.totalQuantity != totalQuantity && live.quantitySold < filledQuantity);
     }
 
-    /** Fills taken from an order of another size bring that size along, so they cannot be split off again later. */
-    public OfferRecord withTotalQuantity(int size)
+    /** Takes the live order's size along with its fills, so an unproven replacement is not split off again later. */
+    public OfferRecord withFill(OfferSignal live, OfferState newState, long now)
     {
-        return size <= 0 || size == totalQuantity ? this
-            : new OfferRecord(offerId, slot, itemId, itemName, buy, size, price,
-                filledQuantity, spent, state, createdAtMillis, completedAtMillis, lastActivityAtMillis, offerStage);
+        return new OfferRecord(offerId, slot, itemId, itemName, buy,
+            live.totalQuantity > 0 ? live.totalQuantity : totalQuantity, price, filledQuantity, spent, state,
+            createdAtMillis, completedAtMillis, now, offerStage).withFill(live.quantitySold, live.spent, newState, now);
     }
 
     public OfferRecord withState(OfferState newState, long now)

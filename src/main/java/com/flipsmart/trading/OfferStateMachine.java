@@ -64,7 +64,7 @@ public final class OfferStateMachine
                 OfferState target = signal.quantitySold > 0
                     ? OfferState.CANCELLED_PARTIAL : OfferState.CANCELLED_EMPTY;
                 OfferRecord updated = residual > 0
-                    ? current.withFill(signal.quantitySold, signal.spent, target, now).withTotalQuantity(signal.totalQuantity)
+                    ? current.withFill(signal, target, now)
                     : current.withState(target, now);
                 return OfferTransition.of(OfferTransition.Kind.CANCELLED, updated, residual, residualSpent);
             }
@@ -100,8 +100,7 @@ public final class OfferStateMachine
             return OfferTransition.of(OfferTransition.Kind.NONE, base, 0);
         }
         long newlySpent = Math.max(signal.spent - base.getSpent(), 0);
-        OfferRecord updated = base.withFill(signal.quantitySold, signal.spent, target, now)
-            .withTotalQuantity(signal.totalQuantity);
+        OfferRecord updated = base.withFill(signal, target, now);
         OfferTransition.Kind kind = complete ? OfferTransition.Kind.COMPLETED
             : (newOverride != null ? newOverride : OfferTransition.Kind.FILLED_DELTA);
         return OfferTransition.of(kind, updated, Math.max(delta, 0), newlySpent);

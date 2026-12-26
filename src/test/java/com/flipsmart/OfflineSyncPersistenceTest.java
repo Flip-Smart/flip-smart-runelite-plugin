@@ -1574,4 +1574,63 @@ public class OfflineSyncPersistenceTest
 		org.mockito.Mockito.verify(transactionLogger, org.mockito.Mockito.never())
 			.recordOfflineSellFill(org.mockito.ArgumentMatchers.argThat(r -> r.getFilledQuantity() != 30));
 	}
+
+	@Test
+	public void replacementThatCatchesUpBeforeTheSync_isNotUndone()
+	{
+		wireLiveLogger();
+		tradeLive(at(1, GrandExchangeOfferState.BUYING, 10, 30));
+		restartWith();
+		store.apply(at(1, GrandExchangeOfferState.BUYING, 5, 100), 9000L);
+		store.apply(at(1, GrandExchangeOfferState.BUYING, 12, 100), 9000L);
+		GrandExchangeOffer now = geOffer(555, GrandExchangeOfferState.BUYING, 100, 100);
+		when(now.getQuantitySold()).thenReturn(12);
+		when(client.getGrandExchangeOffers()).thenReturn(new GrandExchangeOffer[]{null, now});
+		service.syncOfflineFills();
+		assertEquals(1, store.liveOffers().size());
+		assertEquals("keeps its own age", 9000L, store.bySlot(1).getCreatedAtMillis());
+		assertEquals(22, ledger.heldQuantity("Zezima", 555));
+		org.mockito.Mockito.verify(geHistoryService).registerOfflineFill(555);
+	}
+
+	/** A finished order for the same item is not the one still in the slot. */
+	@Test
+	public void earlierFinishedOrder_doesNotEndTheLiveOne()
+	{
+		wireLiveLogger();
+		tradeLive(at(0, GrandExchangeOfferState.BOUGHT, 20, 20), at(0, GrandExchangeOfferState.EMPTY, 0, 0),
+			at(1, GrandExchangeOfferState.BUYING, 10, 30));
+		restartWith();
+		tradeLive(at(1, GrandExchangeOfferState.BUYING, 10, 30));
+		GrandExchangeOffer now = geOffer(555, GrandExchangeOfferState.BUYING, 30, 100);
+		when(now.getQuantitySold()).thenReturn(10);
+		when(client.getGrandExchangeOffers()).thenReturn(new GrandExchangeOffer[]{null, now});
+		service.syncOfflineFills();
+		assertEquals(OfferState.PARTIAL_FILL, store.bySlot(1).getState());
+	}
+
+	/** Only a same-item, same-side order can have replaced it; anything else leaves the sell to be counted by slot. */
+	@Test
+	public void sellWhoseSlotNowHoldsAnotherTrade_isStillCounted()
+	{
+		for (com.flipsmart.domain.offer.OfferSignal now : new com.flipsmart.domain.offer.OfferSignal[]{
+			sig(1, GrandExchangeOfferState.SELLING, 777, 0, 5), sig(1, GrandExchangeOfferState.BUYING, 555, 0, 5)})
+		{
+			setUp();
+			when(session.getRsn()).thenReturn("Zezima");
+			when(session.isOfflineSyncCompleted()).thenReturn(false);
+			configStore.put("roundTripLedger_Zezima", "{\"555\":{\"heldQuantity\":40,\"cycleId\":1}}");
+			OfferRecord sell = OfferRecord.newOffer(7L, 1, 555, "i555", false, 40, 100, 1000L)
+				.withFill(40, 4000L, OfferState.FILLED, 2000L);
+			configStore.put("persistedOffers_Zezima", new Gson().toJson(Collections.singletonList(sell)));
+			GrandExchangeOffer slot = geOffer(now.itemId, now.geState, 5, 100);
+			ItemComposition name = itemComp("item");
+			when(itemManager.getItemComposition(anyInt())).thenReturn(name);
+			when(client.getGrandExchangeOffers()).thenReturn(new GrandExchangeOffer[]{null, slot});
+			service.preloadPersistedOffers();
+			store.apply(now, 3000L);
+			service.syncOfflineFills();
+			assertEquals("item " + now.itemId, 0, ledger.heldQuantity("Zezima", 555));
+		}
+	}
 }

@@ -627,6 +627,24 @@ public class OfferStoreTest
         assertTrue(sell.isReplacedBy(sig(1, GrandExchangeOfferState.SELLING, 556, 9, 50)));
         assertFalse("equal fills are no proof", sell.isReplacedBy(sig(1, GrandExchangeOfferState.SELLING, 556, 10, 50)));
         assertFalse("unknown size", sell.isReplacedBy(sig(1, GrandExchangeOfferState.SELLING, 556, 0, 0)));
+        assertFalse("cancelled", sell.isReplacedBy(sig(1, GrandExchangeOfferState.CANCELLED_SELL, 556, 40, 50)));
         assertFalse("collected slot", sell.isReplacedBy(sig(1, GrandExchangeOfferState.EMPTY, 556, 40, 30)));
+    }
+
+    @Test
+    public void replacedSell_isNotLeftActive()
+    {
+        for (int[] seen : new int[][]{{30, 0, 100}, {0, 0, 50}, {10, 10, 50}})
+        {
+            OfferStore store = new OfferStore();
+            int size = seen[2];
+            assertEquals(seen[0] + size, reported(store,
+                sig(1, seen[0] == 30 ? GrandExchangeOfferState.SOLD : GrandExchangeOfferState.SELLING, 556, seen[0], 30),
+                sig(1, GrandExchangeOfferState.SELLING, 556, seen[1], size),
+                sig(1, GrandExchangeOfferState.SELLING, 556, 40, size),
+                sig(1, GrandExchangeOfferState.SOLD, 556, size, size),
+                sig(1, GrandExchangeOfferState.EMPTY, 556, size, size)));
+            assertFalse("sizes " + java.util.Arrays.toString(seen), store.hasActiveSellOfferForItem(556));
+        }
     }
 }

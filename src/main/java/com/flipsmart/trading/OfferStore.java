@@ -88,9 +88,9 @@ public final class OfferStore
 
             // A mark already past the old size means the new order was counted before a stale record was
             // restored over it, so it must keep that mark rather than start from zero again.
-            // Not covered: a new order counted below the old size, which the restored record's own mark hides.
+            // One counted below the old size is hidden by the restored record's own mark and counts twice.
             boolean replaced = current != null && current.isReplacedBy(signal)
-                && fillWatermarks.filledMark(OfferIdentity.of(signal.slot, signal.itemId, signal.isBuy(),
+                && fillWatermarks.filled(OfferIdentity.of(signal.slot, signal.itemId, signal.isBuy(),
                     fillWatermarks.generationFor(signal.slot))) <= current.getTotalQuantity();
             if (replaced)
             {
@@ -100,7 +100,7 @@ public final class OfferStore
 
             if (staleOccupant)
             {
-                byOfferId.put(current.getOfferId(), current.withSlot(null));
+                byOfferId.put(current.getOfferId(), replaced ? current.withState(OfferState.COLLECTED, now) : current.withSlot(null));
                 slotToOfferId.remove(signal.slot);
             }
 
