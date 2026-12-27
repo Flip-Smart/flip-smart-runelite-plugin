@@ -445,4 +445,206 @@ public class OfferStoreTest
             store.bySlot(2).getEffectiveLastActivityAtMillis());
     }
 
+
+    /** Two equal-looking orders in one slot, the collect between them unseen. */
+    private static List<OfferEvent> swapUnseen(OfferStore store, OfferSignal before, OfferSignal after)
+    {
+        store.apply(before, NOW);
+        List<OfferEvent> events = new ArrayList<>();
+        store.addListener(events::add);
+        store.apply(after, NOW + 1);
+        return events;
+    }
+
+    @Test
+    public void moreFilledThanTheOldOrdersSize_isANewOrderCountedInFull()
+    {
+        OfferStore store = new OfferStore();
+        List<OfferEvent> events = swapUnseen(store, sig(3, GrandExchangeOfferState.BOUGHT, 556, 30, 30),
+            sig(3, GrandExchangeOfferState.BOUGHT, 556, 50, 50));
+
+        assertEquals("both orders keep their own record", 2, store.forItem(556).size());
+        assertEquals(50, store.bySlot(3).getTotalQuantity());
+        assertEquals(50, store.bySlot(3).getFilledQuantity());
+        OfferEvent fill = events.get(events.size() - 1);
+        assertEquals(store.bySlot(3).getOfferId(), fill.record.getOfferId());
+        assertEquals(50, fill.newlyFilledQuantity);
+        assertEquals(5_000L, fill.newlySpent);
+    }
+
+    @Test
+    public void partFilledOrderReplacedByABiggerOne_keepsItsOwnFills()
+    {
+        OfferStore store = new OfferStore();
+        List<OfferEvent> events = swapUnseen(store, sig(3, GrandExchangeOfferState.SELLING, 556, 10, 30),
+            sig(3, GrandExchangeOfferState.SELLING, 556, 31, 100));
+
+        assertEquals(31, events.get(events.size() - 1).newlyFilledQuantity);
+        OfferRecord old = store.forItem(556).stream()
+            .filter(r -> r.getTotalQuantity() == 30).findFirst().orElseThrow(AssertionError::new);
+        assertEquals(10, old.getFilledQuantity());
+        assertNull("the old order no longer holds the slot", old.getSlot());
+    }
+
+    @Test
+    public void changedSizeOrPriceAlone_staysTheSameOrder()
+    {
+        OfferStore store = new OfferStore();
+        store.apply(sig(0, GrandExchangeOfferState.BUYING, 536, 3027, 7500), NOW);
+        long id = store.bySlot(0).getOfferId();
+        List<OfferEvent> events = new ArrayList<>();
+        store.addListener(events::add);
+
+        store.apply(new OfferSignal(0, GrandExchangeOfferState.BUYING, 536, "i536", 11584, 103, 7500, 750_000L), NOW);
+
+        assertEquals(id, store.bySlot(0).getOfferId());
+        store.apply(new OfferSignal(0, GrandExchangeOfferState.BUYING, 536, "i536", 11584, 103, 7600, 760_000L), NOW);
+        assertEquals("still one order past the old size", id, store.bySlot(0).getOfferId());
+        assertEquals(4573, events.stream().mapToInt(e -> e.newlyFilledQuantity).sum());
+    }
+
+    @Test
+    public void cancelPastTheOldSize_stillRecordsItsFills()
+    {
+        OfferStore store = new OfferStore();
+        List<OfferEvent> events = swapUnseen(store, sig(3, GrandExchangeOfferState.BUYING, 556, 30, 30),
+            sig(3, GrandExchangeOfferState.CANCELLED_BUY, 556, 50, 90));
+
+        assertEquals(1, events.size());
+        assertEquals(20, events.get(0).newlyFilledQuantity);
+        assertEquals("the size comes along with the fills", 90, store.bySlot(3).getTotalQuantity());
+    }
+
+    @Test
+    public void staleRecordRestoredOverACountedReplacement_reportsNothingAgain()
+    {
+        OfferStore store = new OfferStore();
+        store.apply(sig(3, GrandExchangeOfferState.BOUGHT, 556, 30, 30), NOW);
+        List<OfferRecord> stale = store.export();
+        store.apply(sig(3, GrandExchangeOfferState.BUYING, 556, 50, 90), NOW);
+        List<OfferEvent> events = new ArrayList<>();
+        store.addListener(events::add);
+
+        store.importRecords(stale);
+        store.apply(sig(3, GrandExchangeOfferState.BUYING, 556, 50, 90), NOW);
+        assertTrue("no placement row for an order already filling",
+            events.stream().noneMatch(e -> e.kind == OfferTransition.Kind.PLACED));
+        assertEquals(0, events.stream().mapToInt(e -> e.newlyFilledQuantity).sum());
+
+        store.apply(sig(3, GrandExchangeOfferState.BUYING, 556, 60, 90), NOW);
+        assertEquals("only what is new", 10, events.stream().mapToInt(e -> e.newlyFilledQuantity).sum());
+    }
+
+    @Test
+    public void recordAlreadyOverfilledByAnOlderVersion_isNotCountedAgain()
+    {
+        OfferStore store = new OfferStore();
+        store.importRecords(java.util.Collections.singletonList(
+            OfferRecord.newOffer(7L, 3, 556, "i556", true, 30, 100, NOW).withFill(50, 5_000L, OfferState.FILLED, NOW)));
+        List<OfferEvent> events = new ArrayList<>();
+        store.addListener(events::add);
+
+        store.apply(sig(3, GrandExchangeOfferState.BUYING, 556, 50, 90), NOW);
+
+        assertEquals("no second id for the same order", 7L, store.bySlot(3).getOfferId());
+        assertEquals(90, store.bySlot(3).getTotalQuantity());
+        assertEquals(0, events.stream().mapToInt(e -> e.newlyFilledQuantity).sum());
+    }
+
+    private static int reported(OfferStore store, OfferSignal... signals)
+    {
+        int[] sum = {0};
+        store.addListener(e -> sum[0] += e.newlyFilledQuantity);
+        for (OfferSignal s : signals)
+        {
+            store.apply(s, NOW);
+        }
+        return sum[0];
+    }
+
+    @Test
+    public void replacementNoticedLate_neverCountsMoreThanWasBought()
+    {
+        int counted = reported(new OfferStore(),
+            sig(0, GrandExchangeOfferState.BUYING, 556, 10, 30),
+            sig(0, GrandExchangeOfferState.BUYING, 556, 20, 50),
+            sig(0, GrandExchangeOfferState.BUYING, 556, 40, 50),
+            sig(0, GrandExchangeOfferState.BOUGHT, 556, 50, 50));
+        assertTrue("60 were bought, counted " + counted, counted <= 60);
+    }
+
+    @Test
+    public void replacementFirstSeenWithFewerFills_isCountedInFull()
+    {
+        OfferStore store = new OfferStore();
+        assertEquals(130, reported(store,
+            sig(1, GrandExchangeOfferState.SOLD, 556, 30, 30),
+            sig(1, GrandExchangeOfferState.SELLING, 556, 0, 100),
+            sig(1, GrandExchangeOfferState.SELLING, 556, 25, 100),
+            sig(1, GrandExchangeOfferState.SOLD, 556, 100, 100)));
+        OfferRecord old = store.forItem(556).stream()
+            .filter(r -> r.getTotalQuantity() == 30).findFirst().orElseThrow(AssertionError::new);
+        assertEquals("the finished sell keeps its own count", 30, old.getFilledQuantity());
+    }
+
+    @Test
+    public void fewerFillsAtTheSameSize_staysTheSameOrder()
+    {
+        OfferStore store = new OfferStore();
+        assertEquals(35, reported(store,
+            sig(1, GrandExchangeOfferState.SELLING, 556, 30, 100),
+            sig(1, GrandExchangeOfferState.SELLING, 556, 20, 100),
+            sig(1, GrandExchangeOfferState.SELLING, 556, 35, 100)));
+        assertEquals(1, store.forItem(556).size());
+    }
+
+    @Test
+    public void sellCancelledPastTheOldSize_collectsSoTheNextSellCounts()
+    {
+        OfferStore store = new OfferStore();
+        reported(store, sig(1, GrandExchangeOfferState.SOLD, 556, 30, 30),
+            sig(1, GrandExchangeOfferState.CANCELLED_SELL, 556, 50, 90),
+            sig(1, GrandExchangeOfferState.EMPTY, 556, 50, 90));
+        assertFalse(store.hasActiveSellOfferForItem(556));
+        assertEquals(40, reported(store, sig(1, GrandExchangeOfferState.SELLING, 556, 40, 60)));
+    }
+
+    @Test
+    public void overfilledSellFromAnOlderVersion_canBeCollected()
+    {
+        OfferStore store = new OfferStore();
+        store.importRecords(java.util.Collections.singletonList(
+            OfferRecord.newOffer(7L, 1, 556, "i556", false, 30, 100, NOW).withFill(50, 5_000L, OfferState.FILLED, NOW)));
+        reported(store, sig(1, GrandExchangeOfferState.EMPTY, 556, 50, 30));
+        assertFalse(store.hasActiveSellOfferForItem(556));
+    }
+
+    @Test
+    public void isReplacedBy_needsAnActiveOrderWithAKnownSize()
+    {
+        OfferRecord sell = OfferRecord.newOffer(7L, 1, 556, "i556", false, 30, 100, NOW)
+            .withFill(10, 1_000L, OfferState.PARTIAL_FILL, NOW);
+        assertTrue(sell.isReplacedBy(sig(1, GrandExchangeOfferState.SELLING, 556, 9, 50)));
+        assertFalse("equal fills are no proof", sell.isReplacedBy(sig(1, GrandExchangeOfferState.SELLING, 556, 10, 50)));
+        assertFalse("unknown size", sell.isReplacedBy(sig(1, GrandExchangeOfferState.SELLING, 556, 0, 0)));
+        assertFalse("cancelled", sell.isReplacedBy(sig(1, GrandExchangeOfferState.CANCELLED_SELL, 556, 40, 50)));
+        assertFalse("collected slot", sell.isReplacedBy(sig(1, GrandExchangeOfferState.EMPTY, 556, 40, 30)));
+    }
+
+    @Test
+    public void replacedSell_isNotLeftActive()
+    {
+        for (int[] seen : new int[][]{{30, 0, 100}, {0, 0, 50}, {10, 10, 50}})
+        {
+            OfferStore store = new OfferStore();
+            int size = seen[2];
+            assertEquals(seen[0] + size, reported(store,
+                sig(1, seen[0] == 30 ? GrandExchangeOfferState.SOLD : GrandExchangeOfferState.SELLING, 556, seen[0], 30),
+                sig(1, GrandExchangeOfferState.SELLING, 556, seen[1], size),
+                sig(1, GrandExchangeOfferState.SELLING, 556, 40, size),
+                sig(1, GrandExchangeOfferState.SOLD, 556, size, size),
+                sig(1, GrandExchangeOfferState.EMPTY, 556, size, size)));
+            assertFalse("sizes " + java.util.Arrays.toString(seen), store.hasActiveSellOfferForItem(556));
+        }
+    }
 }

@@ -723,7 +723,17 @@ public class OfflineSyncService
 			log.debug("Loaded {} persisted offers, comparing with {} store-live and {} client slots",
 				persistedRecords.size(), currentOffers.size(), liveSlots.size());
 		}
-		OfferReconciler.Plan plan = OfferReconciler.reconcile(persistedRecords, liveSlots, now);
+		// The blob can predate the login burst, so an order the store already saw replaced may still claim its slot.
+		List<OfferRecord> saved = new ArrayList<>(persistedRecords);
+		saved.replaceAll(r ->
+		{
+			OfferRecord live = currentOffers.get(r.getSlot());
+			return live != null && live.getItemId() == r.getItemId() && live.isBuy() == r.isBuy()
+				&& offerStore.forItem(r.getItemId()).stream()
+					.anyMatch(o -> o.getOfferId() == r.getOfferId() && o.getState().isTerminal())
+				? r.withSlot(null) : r;
+		});
+		OfferReconciler.Plan plan = OfferReconciler.reconcile(saved, liveSlots, now);
 
 		// Restore original timestamps on still-live offers whose persisted record is older.
 		for (OfferRecord reattached : plan.reattached)
