@@ -50,7 +50,6 @@ public class GrandExchangeSlotOverlay extends Overlay
 	// Colors - designed to blend with GE's brown/tan color scheme
 	private static final Color COLOR_FLIP_ASSIST_GLOW = new Color(255, 185, 50);  // Orange glow for flip assist
 
-	// Adjustment highlight color — amber pulse to draw attention without conflicting with red/green
 	private static final String DIVIDER = "---";
 	private static final NumberFormat NUMBER_FORMAT = NumberFormat.getIntegerInstance();
 

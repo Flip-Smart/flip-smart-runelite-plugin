@@ -25,7 +25,7 @@ public class ActiveOfferSnapshotTest
 	@Test
 	public void buildsSellSnapshotWithMarketAndBuyPrice()
 	{
-		OfferRecord offer = sellOffer(12345, 10, 1000, 2, System.currentTimeMillis());
+		OfferRecord offer = sellOffer(12345, 10, 1000, 2, 1781035200000L);
 		WikiPrice market = new WikiPrice(1080, 1020);
 
 		OfferAdviceRequest req = ActiveOfferAdvisorService.buildSnapshot(offer, market, 990L, 600000, null, ActiveOfferAdvisorService.CourierState.EMPTY);
@@ -34,6 +34,8 @@ public class ActiveOfferSnapshotTest
 		assertEquals("high_vol", req.getPool());
 		assertEquals("sell", req.getSide());
 		assertEquals("initial", req.getStage());
+		assertEquals("2026-06-09T20:00:00Z", req.getListedAt());
+		assertEquals("2026-06-09T20:00:00Z", req.getLastFillAt());
 		assertEquals(1000, req.getListedPrice());
 		assertEquals(10, req.getListedQuantity());
 		assertEquals(2, req.getFilledQuantity());

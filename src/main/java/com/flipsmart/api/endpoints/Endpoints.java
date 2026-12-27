@@ -101,7 +101,7 @@ public final class Endpoints
 		{
 			return transport.executeAuthenticatedAsync(request, json -> true).exceptionally(e ->
 			{
-				log.debug("Failed to {}: {}", action, e.getMessage());
+				log.warn("Failed to {}: {}", action, e.getMessage());
 				return false;
 			});
 		}

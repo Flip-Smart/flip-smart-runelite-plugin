@@ -117,18 +117,12 @@ public final class RoundTripLedger
     }
 
     /**
-     * Apply a fill for (rsn, itemId) and return the round-trip id it belongs to. Returns {@code null}
-     * when {@code rsn} can't be resolved — the caller sends no id in that case rather than guess.
+     * Apply a fill for (rsn, itemId). Returns the round-trip id it belongs to, and whether the fill was
+     * recognised as an already-absorbed re-delivery and suppressed. The id is {@code null} when
+     * {@code rsn} can't be resolved — the caller sends no id in that case rather than guess.
      *
-     * The cycle id stays item-scoped so the backend can still match a sell to buys of the same item
-     * across whichever GE slots the round trip happened to use. For a slot-keyed fill the quantity
-     * folded into held is derived from {@code cumulativeQuantity} against what's already absorbed for
-     * that {@code (slot, direction)}, so a re-fed or duplicate cumulative is idempotent (see
-     * {@link #recordFillGuarded}). Passing a null {@code slot} keeps the legacy delta-based path.
-     */
-    /**
-     * Also reports whether the
-     * fill was recognised as an already-absorbed re-delivery and suppressed.
+     * <p>The cycle id stays item-scoped so the backend can still match a sell to buys of the same item
+     * across whichever GE slots the round trip happened to use.
      *
      * <p>For a slot-keyed fill the delta folded into {@code heldQuantity} is derived from the offer's
      * {@code cumulativeQuantity} against the cumulative already absorbed for that {@code (slot,

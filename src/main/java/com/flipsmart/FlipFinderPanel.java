@@ -151,7 +151,6 @@ public class FlipFinderPanel extends PluginPanel
 	// Discord invite link
 	private static final String DISCORD_INVITE_URL = "https://discord.gg/8CrcM9qYF9";
 
-	// Premium subscription link (update when dashboard URL is available)
 	private static final String SUBSCRIBE_MESSAGE = "Subscribe to Premium for all slots & RSNs";
 
 	// FlipSmart website links (header). Authenticated users land on the dashboard.
@@ -1549,9 +1548,6 @@ public class FlipFinderPanel extends PluginPanel
 		});
 	}
 
-	/**
-	 * Handle the recommendations response from either endpoint
-	 */
 	private int recommendationLimit()
 	{
 		return Math.max(1, Math.min(50, config.flipFinderLimit()));
