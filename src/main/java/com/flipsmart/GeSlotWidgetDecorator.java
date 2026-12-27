@@ -3,7 +3,6 @@ package com.flipsmart;
 import com.flipsmart.domain.offer.OfferRecord;
 import com.flipsmart.domain.offer.OfferSignal;
 import com.flipsmart.util.TimeUtils;
-import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.GrandExchangeOffer;
 import net.runelite.api.GrandExchangeOfferState;
@@ -17,6 +16,8 @@ import javax.inject.Inject;
 import java.awt.image.BufferedImage;
 import java.util.HashMap;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 public class GeSlotWidgetDecorator
@@ -445,20 +446,13 @@ public class GeSlotWidgetDecorator
         }
     }
 
+    @RequiredArgsConstructor
     private static final class DecidedTint
     {
         private final SlotBorderTint tint;
         private final int itemId;
         private final long price;
         private final boolean buy;
-
-        DecidedTint(SlotBorderTint tint, int itemId, long price, boolean buy)
-        {
-            this.tint = tint;
-            this.itemId = itemId;
-            this.price = price;
-            this.buy = buy;
-        }
 
         boolean describes(int otherItemId, long otherPrice, boolean otherBuy)
         {

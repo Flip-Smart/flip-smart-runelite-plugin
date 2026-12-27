@@ -34,6 +34,7 @@ import java.util.function.IntFunction;
 import java.util.function.ObjIntConsumer;
 import javax.swing.SwingUtilities;
 import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 
@@ -52,6 +53,7 @@ import lombok.extern.slf4j.Slf4j;
  * EDT via SwingUtilities.invokeLater.
  */
 @Slf4j
+@RequiredArgsConstructor
 public class AutoRecommendService
 {
 	/** How long before a buy offer is considered stale (15 minutes) */
@@ -252,23 +254,6 @@ public class AutoRecommendService
 		// Persisted because backend doesn't track the exact price the user paid.
 		Map<Integer, Long> buyPrices;
 	}
-
-	public AutoRecommendService(FlipSmartConfig config, FlipSmartPlugin plugin, OfferStore offerStore)
-	{
-		this.config = config;
-		this.plugin = plugin;
-		this.offerStore = offerStore;
-	}
-
-
-
-
-
-
-
-
-
-
 
 	public long getLastQueueRefreshMillis()
 	{
@@ -3367,14 +3352,12 @@ public class AutoRecommendService
 			}
 		}
 
-		boolean hasSurfaceable = false;
 		int surfaceableItemId = -1;
 		List<FlipRecommendation> view = queue.view();
 		int idx = firstAvailableBuyIndex(view, plugin.getActiveFlipItemIds(),
 			excludeItemId, config.priceOffset(), config.minimumProfit(), this::isHeldBack);
 		if (idx >= 0 && idx < view.size())
 		{
-			hasSurfaceable = true;
 			surfaceableItemId = view.get(idx).getItemId();
 		}
 
@@ -3391,8 +3374,8 @@ public class AutoRecommendService
 			.collect(java.util.stream.Collectors.toList());
 		if (logInput)
 		{
-			log.debug("Auto-recommend: resolver input filled={}/{} surfaceableBuy={} (item={}, idx={}) queue={} active={} collected={} stale={} completed={} pendingSell={}",
-				filledSlots, slotLimit, hasSurfaceable, surfaceableItemId, idx,
+			log.debug("Auto-recommend: resolver input filled={}/{} surfaceableBuy={} (idx={}) queue={} active={} collected={} stale={} completed={} pendingSell={}",
+				filledSlots, slotLimit, surfaceableItemId, idx,
 				view.size(), plugin.getActiveFlipItemIds().size(), collected.size(),
 				staleSnapshot.size(), completed.size(), blockBuyForPendingSell ? pendingSellItemId : -1);
 			log.debug("Auto-recommend: free-cap premium={} flipFinderActive={} capReached={}",
@@ -3402,9 +3385,10 @@ public class AutoRecommendService
 		return ResolverInput.builder()
 			.slotLimit(slotLimit)
 			.filledSlotCount(filledSlots)
-			.surfaceableBuy(hasSurfaceable, surfaceableItemId)
+			.surfaceableBuyItemId(surfaceableItemId)
 			.nowMillis(now)
-			.blockBuyForPendingSell(blockBuyForPendingSell, pendingSellItemId)
+			.blockBuyForPendingSell(blockBuyForPendingSell)
+			.pendingSellItemId(pendingSellItemId)
 			.buysSuppressed(exitSuppressesBuys())
 			.flipFinderCapReached(plugin.isFlipFinderLimitReached())
 			.completedAwaitingCollection(completed)

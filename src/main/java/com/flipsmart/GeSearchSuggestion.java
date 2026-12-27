@@ -1,5 +1,6 @@
 package com.flipsmart;
 
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.gameval.VarPlayerID;
@@ -22,6 +23,7 @@ import net.runelite.api.widgets.WidgetType;
  * and let the player trigger it.
  */
 @Slf4j
+@RequiredArgsConstructor
 class GeSearchSuggestion
 {
 	// GE search-results container == InterfaceID.Chatbox.MES_LAYER_SCROLLCONTENTS
@@ -50,13 +52,6 @@ class GeSearchSuggestion
 	private final Client client;
 	private final FlipSmartConfig config;
 	private final FlipAssistOverlay flipAssistOverlay;
-
-	GeSearchSuggestion(Client client, FlipSmartConfig config, FlipAssistOverlay flipAssistOverlay)
-	{
-		this.client = client;
-		this.config = config;
-		this.flipAssistOverlay = flipAssistOverlay;
-	}
 
 	/**
 	 * Inject or refresh the suggested-item shortcut row for the focused buy.

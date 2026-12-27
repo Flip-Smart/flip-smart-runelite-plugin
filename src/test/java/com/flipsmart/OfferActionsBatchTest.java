@@ -1,4 +1,5 @@
 package com.flipsmart;
+import com.flipsmart.api.ApiHttpTransport;
 import com.flipsmart.domain.offer.OfferAction;
 import com.flipsmart.api.dto.Dtos.OfferAdviceBatchResponse;
 import com.flipsmart.api.dto.Dtos.OfferAdviceResult;
@@ -42,7 +43,7 @@ public class OfferActionsBatchTest
 			+ "{\"item_id\":111,\"action\":\"move_price_down\",\"reason\":\"r\",\"new_price\":1050,\"net_profit_estimate\":900},"
 			+ "{\"item_id\":222,\"action\":\"wait\",\"reason\":\"w\"}]}";
 
-		OfferAdviceBatchResponse resp = new Gson().fromJson(json, OfferAdviceBatchResponse.class);
+		OfferAdviceBatchResponse resp = ApiHttpTransport.snakeCase(new Gson()).fromJson(json, OfferAdviceBatchResponse.class);
 
 		assertEquals(2, resp.getResults().size());
 		OfferAdviceResult first = resp.getResults().get(0);

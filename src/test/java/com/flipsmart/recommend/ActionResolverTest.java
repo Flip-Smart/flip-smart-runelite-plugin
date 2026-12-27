@@ -36,9 +36,9 @@ public class ActionResolverTest {
         return OfferRecord.newOffer(slot + 1, slot, itemId, "sell" + itemId, false, 10, 200, 0L)
             .withFill(0, 0L, OfferState.NEW, activity);
     }
-    private static ResolverInput.Builder base() {
+    private static ResolverInput.ResolverInputBuilder base() {
         return ResolverInput.builder()
-            .slotLimit(8).filledSlotCount(8).surfaceableBuy(false, -1).nowMillis(100_000L)
+            .slotLimit(8).filledSlotCount(8).nowMillis(100_000L)
             .completedAwaitingCollection(new ArrayList<>())
             .staleOffers(new ArrayList<>())
             .collectedAwaitingList(new ArrayList<>());
@@ -67,7 +67,7 @@ public class ActionResolverTest {
         assertEquals(ActionStep.LIST, d.getStep());
     }
     @Test public void s2_fromEmptySlotWithSurfaceableBuy() {
-        ResolverInput in = base().filledSlotCount(7).surfaceableBuy(true, 21).build();
+        ResolverInput in = base().filledSlotCount(7).surfaceableBuyItemId(21).build();
         ActionDecision d = resolver.resolve(in);
         assertEquals(ActionKind.S2, d.getKind());
         assertEquals(ActionStep.PLACE_BUY, d.getStep());
@@ -107,7 +107,7 @@ public class ActionResolverTest {
 
     // ---- adjacent-tier preemption ----
     @Test public void s1_preempts_s2() {
-        ResolverInput in = base().filledSlotCount(7).surfaceableBuy(true, 99)
+        ResolverInput in = base().filledSlotCount(7).surfaceableBuyItemId(99)
             .staleOffers(Arrays.asList(staleBuyPartial(0, 11, 5L))).build();
         assertEquals(ActionKind.S1, resolver.resolve(in).getKind());
     }
@@ -115,7 +115,7 @@ public class ActionResolverTest {
         // Product decision (#914): a completed buy awaiting collection is collected (so it
         // can then be sold) before a new buy consumes the freed slot. A free slot plus a
         // surfaceable buy must not pull us off collecting the item we already own.
-        ResolverInput in = base().filledSlotCount(7).surfaceableBuy(true, 99)
+        ResolverInput in = base().filledSlotCount(7).surfaceableBuyItemId(99)
             .completedAwaitingCollection(Arrays.asList(filledBuy(0, 31, 5L))).build();
         ActionDecision d = resolver.resolve(in);
         assertEquals(ActionKind.S3, d.getKind());
@@ -176,24 +176,24 @@ public class ActionResolverTest {
 
     // ---- S2 gating ----
     @Test public void noS2WhenAllSlotsFull() {
-        ResolverInput in = base().filledSlotCount(8).surfaceableBuy(true, 21).build();
+        ResolverInput in = base().filledSlotCount(8).surfaceableBuyItemId(21).build();
         assertEquals(ActionDecision.IDLE, resolver.resolve(in));
     }
     @Test public void noS2WhenNoSurfaceableBuy() {
-        ResolverInput in = base().filledSlotCount(5).surfaceableBuy(false, -1).build();
+        ResolverInput in = base().filledSlotCount(5).build();
         assertEquals(ActionDecision.IDLE, resolver.resolve(in));
     }
     @Test public void noS2WhenBlockedForPendingSell() {
         // A just-collected item is awaiting its sell price: hold the free slot instead of
         // spending it on a new buy that would strand the item we already own.
-        ResolverInput in = base().filledSlotCount(7).surfaceableBuy(true, 21)
-            .blockBuyForPendingSell(true, 777).build();
+        ResolverInput in = base().filledSlotCount(7).surfaceableBuyItemId(21)
+            .blockBuyForPendingSell(true).pendingSellItemId(777).build();
         assertEquals(ActionDecision.IDLE, resolver.resolve(in));
     }
     @Test public void pendingSellBlockDoesNotSuppressHigherPriority() {
         // The block only gates the S2 buy — a more urgent S1 cancel must still fire.
-        ResolverInput in = base().filledSlotCount(7).surfaceableBuy(true, 21)
-            .blockBuyForPendingSell(true, 777)
+        ResolverInput in = base().filledSlotCount(7).surfaceableBuyItemId(21)
+            .blockBuyForPendingSell(true).pendingSellItemId(777)
             .staleOffers(Arrays.asList(staleBuyPartial(0, 11, 5L))).build();
         assertEquals(ActionKind.S1, resolver.resolve(in).getKind());
     }
@@ -215,7 +215,7 @@ public class ActionResolverTest {
     @Test public void ac2_preemptiveSellBeatsNewBuyWhenSlotFree() {
         // A freed slot, a surfaceable buy, and an item collected preemptively from an open
         // trade (partial cancel) → the waiting sell wins over a new buy.
-        ResolverInput in = base().filledSlotCount(7).surfaceableBuy(true, 99)
+        ResolverInput in = base().filledSlotCount(7).surfaceableBuyItemId(99)
             .collectedAwaitingList(Arrays.asList(
                 new CollectedItem(71, CollectOrigin.PARTIAL_CANCEL, true, 5L))).build();
         ActionDecision d = resolver.resolve(in);
@@ -227,7 +227,7 @@ public class ActionResolverTest {
         // A normally-completed buy that has been collected for sale is listed before
         // placing a new buy: the free slot lists the item we already own rather than
         // being consumed by a new buy that leaves it nowhere to sell.
-        ResolverInput in = base().filledSlotCount(7).surfaceableBuy(true, 99)
+        ResolverInput in = base().filledSlotCount(7).surfaceableBuyItemId(99)
             .collectedAwaitingList(Arrays.asList(
                 new CollectedItem(71, CollectOrigin.COMPLETED_BUY, true, 5L))).build();
         ActionDecision d = resolver.resolve(in);
@@ -246,12 +246,12 @@ public class ActionResolverTest {
 
     // ---- free-tier Flip Finder cap (gates new buys only, never sells) ----
     @Test public void noS2WhenFlipFinderCapReached() {
-        ResolverInput in = base().filledSlotCount(7).surfaceableBuy(true, 21)
+        ResolverInput in = base().filledSlotCount(7).surfaceableBuyItemId(21)
             .flipFinderCapReached(true).build();
         assertEquals(ActionDecision.IDLE, resolver.resolve(in));
     }
     @Test public void s2WhenFlipFinderCapNotReached() {
-        ResolverInput in = base().filledSlotCount(7).surfaceableBuy(true, 21)
+        ResolverInput in = base().filledSlotCount(7).surfaceableBuyItemId(21)
             .flipFinderCapReached(false).build();
         ActionDecision d = resolver.resolve(in);
         assertEquals(ActionKind.S2, d.getKind());
@@ -268,7 +268,7 @@ public class ActionResolverTest {
         assertEquals(ActionStep.LIST, d.getStep());
     }
     @Test public void flipFinderCapDoesNotSuppressHigherPriority() {
-        ResolverInput in = base().filledSlotCount(7).surfaceableBuy(true, 21)
+        ResolverInput in = base().filledSlotCount(7).surfaceableBuyItemId(21)
             .flipFinderCapReached(true)
             .staleOffers(Arrays.asList(staleBuyPartial(0, 11, 5L))).build();
         assertEquals(ActionKind.S1, resolver.resolve(in).getKind());

@@ -103,7 +103,7 @@ public class OfferReconcilerTest
         // Observed live: lastActivity=19:45:19 against a marker of 19:45:20, and the prompt fired
         // zero times across nine logins.
         OfferRecord ancient = OfferRecord.newOffer(30L, 1, 400, "i400", false, 3, 100, NOW - 999_999)
-            .withActivityAtMillis(NOW - 999_999);
+            .withLastActivityAtMillis(NOW - 999_999);
 
         OfferReconciler.Plan plan = OfferReconciler.reconcile(
             Collections.singletonList(ancient), Collections.emptyList(), NOW);

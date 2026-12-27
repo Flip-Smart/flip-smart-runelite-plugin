@@ -51,9 +51,6 @@ import javax.swing.Timer;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.PopupMenuEvent;
 import javax.swing.event.PopupMenuListener;
-import lombok.Getter;
-import lombok.Setter;
-import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.ColorScheme;
@@ -63,6 +60,10 @@ import net.runelite.client.util.LinkBrowser;
 
 import java.awt.*;
 import javax.swing.*;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.Setter;
+import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 public class FlipFinderPanel extends PluginPanel
@@ -3058,6 +3059,7 @@ public class FlipFinderPanel extends PluginPanel
 	/**
 	 * Holder for header panels (needed for hover effects)
 	 */
+	@RequiredArgsConstructor
 	private static class HeaderPanels
 	{
 		final JPanel topPanel;
@@ -3065,14 +3067,6 @@ public class FlipFinderPanel extends PluginPanel
 		/** Pixels a wrapped name adds beyond one line; 0 when the name fits on one. */
 		final int extraNameHeight;
 		final JLabel starLabel;
-
-		HeaderPanels(JPanel topPanel, JPanel namePanel, int extraNameHeight, JLabel starLabel)
-		{
-			this.topPanel = topPanel;
-			this.namePanel = namePanel;
-			this.extraNameHeight = extraNameHeight;
-			this.starLabel = starLabel;
-		}
 	}
 
 	/** Give the card back the pixels a wrapped name took, so the cap cannot clip the last row. */
@@ -4051,20 +4045,13 @@ public class FlipFinderPanel extends PluginPanel
 	/**
 	 * Panels touched when (re)populating an active-flip card.
 	 */
+	@RequiredArgsConstructor
 	private static class ActiveFlipCardPanels
 	{
 		final JPanel panel;
 		final JPanel topPanel;
 		final JPanel namePanel;
 		final JPanel detailsPanel;
-
-		ActiveFlipCardPanels(JPanel panel, JPanel topPanel, JPanel namePanel, JPanel detailsPanel)
-		{
-			this.panel = panel;
-			this.topPanel = topPanel;
-			this.namePanel = namePanel;
-			this.detailsPanel = detailsPanel;
-		}
 	}
 
 	/**

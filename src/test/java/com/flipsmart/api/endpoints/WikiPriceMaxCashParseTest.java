@@ -15,7 +15,7 @@ public class WikiPriceMaxCashParseTest
 	public void wikiPricesAboveInt32ParseInsteadOfDroppingTheItem()
 	{
 		ApiHttpTransport transport = mock(ApiHttpTransport.class);
-		when(transport.getGson()).thenReturn(new Gson());
+		when(transport.getGson()).thenReturn(ApiHttpTransport.snakeCase(new Gson()));
 		MarketDataEndpoints endpoints = new MarketDataEndpoints(transport);
 
 		endpoints.parseWikiPriceResponse(

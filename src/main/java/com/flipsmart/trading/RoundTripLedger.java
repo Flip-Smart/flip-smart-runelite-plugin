@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 import javax.inject.Singleton;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Zero-crossing round-trip id ledger, keyed by (rsn, itemId).
@@ -89,6 +90,7 @@ public final class RoundTripLedger
 
     /** Outcome of a guarded fill: the round-trip id, and whether the fill was a suppressed
      *  duplicate the caller should not forward. */
+    @RequiredArgsConstructor
     public static final class FillResult
     {
         public final Integer roundTripId;
@@ -100,13 +102,6 @@ public final class RoundTripLedger
          * must follow this number, or the money would describe a different number of items.
          */
         public final int foldedQuantity;
-
-        public FillResult(Integer roundTripId, boolean duplicateSuppressed, int foldedQuantity)
-        {
-            this.roundTripId = roundTripId;
-            this.duplicateSuppressed = duplicateSuppressed;
-            this.foldedQuantity = foldedQuantity;
-        }
     }
 
     private final Object lock = new Object();

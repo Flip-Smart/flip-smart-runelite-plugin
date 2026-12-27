@@ -1,30 +1,10 @@
 package com.flipsmart;
 
 import com.flipsmart.api.ApiHttpTransport;
-import com.flipsmart.api.dto.Dtos.ActiveFlipsResponse;
-import com.flipsmart.api.dto.Dtos.AuthResult;
-import com.flipsmart.api.dto.Dtos.BankItem;
-import com.flipsmart.api.dto.Dtos.BankItemId;
-import com.flipsmart.api.dto.Dtos.BankSnapshotResult;
-import com.flipsmart.api.dto.Dtos.BlocklistsResponse;
-import com.flipsmart.api.dto.Dtos.CompletedFlipsResponse;
-import com.flipsmart.api.dto.Dtos.DeviceAuthResponse;
-import com.flipsmart.api.dto.Dtos.DeviceStatusResponse;
-import com.flipsmart.api.dto.Dtos.FavoritesResponse;
-import com.flipsmart.api.dto.Dtos.FlipAdjustmentRequest;
-import com.flipsmart.api.dto.Dtos.FlipAdjustmentResponse;
 import com.flipsmart.api.dto.Dtos.FlipFinderResponse;
-import com.flipsmart.api.dto.Dtos.FlipStatisticsResponse;
-import com.flipsmart.api.dto.Dtos.HistoryBackfillEntry;
-import com.flipsmart.api.dto.Dtos.OfferAdviceBatchResponse;
 import com.flipsmart.api.dto.Dtos.OfferAdviceRequest;
 import com.flipsmart.api.dto.Dtos.PluginSyncResponse;
 import com.flipsmart.api.dto.Dtos.SellPriceCheckRequest;
-import com.flipsmart.api.dto.Dtos.PriceTargetResponse;
-import com.flipsmart.api.dto.Dtos.ReadjustmentResponse;
-import com.flipsmart.api.dto.Dtos.SellPriceCheckResponse;
-import com.flipsmart.api.dto.Dtos.TransactionRequest;
-import com.flipsmart.api.dto.Dtos.WikiPrice;
 import com.flipsmart.api.endpoints.Endpoints.ActiveFlipEndpoints;
 import com.flipsmart.api.endpoints.Endpoints.ActiveFlipsSnapshotEndpoints;
 import com.flipsmart.api.endpoints.Endpoints.BankSnapshotEndpoints;
@@ -36,17 +16,16 @@ import com.flipsmart.api.endpoints.Endpoints.OfferActionEndpoints;
 import com.flipsmart.api.endpoints.Endpoints.PriceTargetEndpoints;
 import com.flipsmart.api.endpoints.Endpoints.TradeStationEndpoints;
 import com.flipsmart.api.endpoints.Endpoints.TransactionEndpoints;
-import com.flipsmart.domain.flip.FlipAnalysis;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import lombok.experimental.Delegate;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.OkHttpClient;
 
@@ -63,31 +42,48 @@ public class FlipSmartApiClient
 	private static final String JSON_KEY_ITEM_ID = "item_id";
 
 	private final FlipSmartConfig config;
+	@Delegate
 	private final ApiHttpTransport transport;
+	@Delegate(excludes = CacheOwner.class)
 	private final FlipsEndpoints flips;
+	@Delegate
 	private final TransactionEndpoints transactions;
+	@Delegate
 	private final ActiveFlipEndpoints activeFlips;
+	@Delegate
 	private final OfferActionEndpoints offerActions;
+	@Delegate
 	private final PriceTargetEndpoints priceTargets;
+	@Delegate(excludes = CacheOwner.class)
 	private final MarketDataEndpoints marketData;
+	@Delegate
 	private final BankSnapshotEndpoints bankSnapshots;
+	@Delegate
 	private final BlocklistEndpoints blocklists;
+	@Delegate
 	private final TradeStationEndpoints tradeStation;
+	@Delegate
 	private final FavoritesEndpoints favorites;
+	@Delegate
 	private final ActiveFlipsSnapshotEndpoints activeFlipsSnapshot;
+
+	/** Both caching groups have a clearCache(), so the combined one below is written out. */
+	private interface CacheOwner
+	{
+		void clearCache();
+	}
 
 	@Inject
 	public FlipSmartApiClient(FlipSmartConfig config, Gson gson, OkHttpClient okHttpClient)
 	{
 		// Use the injected Gson's builder to create a customized instance
 		this.config = config;
-		Gson customGson = gson.newBuilder().create();
 		// Derive from the injected OkHttpClient as required by RuneLite — newBuilder()
 		// shares its connection pool and dispatcher — adding a hard per-call timeout
 		OkHttpClient timeoutClient = okHttpClient.newBuilder()
 			.callTimeout(15, TimeUnit.SECONDS)
 			.build();
-		this.transport = new ApiHttpTransport(timeoutClient, customGson, config);
+		this.transport = new ApiHttpTransport(timeoutClient, ApiHttpTransport.snakeCase(gson), config);
 
 		this.flips = new FlipsEndpoints(transport);
 		this.transactions = new TransactionEndpoints(transport);
@@ -100,119 +96,6 @@ public class FlipSmartApiClient
 		this.tradeStation = new TradeStationEndpoints(transport);
 		this.favorites = new FavoritesEndpoints(transport);
 		this.activeFlipsSnapshot = new ActiveFlipsSnapshotEndpoints(transport);
-	}
-
-	// ============================================================================
-	// Authentication / session — delegate to transport
-	// ============================================================================
-
-	public CompletableFuture<AuthResult> loginAsync(String email, String password)
-	{
-		return transport.loginAsync(email, password);
-	}
-
-	public AuthResult login(String email, String password)
-	{
-		return transport.login(email, password);
-	}
-
-	public CompletableFuture<AuthResult> signupAsync(String email, String password)
-	{
-		return transport.signupAsync(email, password);
-	}
-
-	public AuthResult signup(String email, String password)
-	{
-		return transport.signup(email, password);
-	}
-
-	public CompletableFuture<Boolean> refreshAccessTokenAsync()
-	{
-		return transport.refreshAccessTokenAsync();
-	}
-
-	public CompletableFuture<Boolean> ensureAuthenticatedAsync()
-	{
-		return transport.ensureAuthenticatedAsync();
-	}
-
-	public void setRefreshToken(String token)
-	{
-		transport.setRefreshToken(token);
-	}
-
-	public String getRefreshToken()
-	{
-		return transport.getRefreshToken();
-	}
-
-	public CompletableFuture<DeviceAuthResponse> startDeviceAuthAsync()
-	{
-		return transport.startDeviceAuthAsync();
-	}
-
-	public CompletableFuture<DeviceStatusResponse> pollDeviceStatusAsync(String deviceCode)
-	{
-		return transport.pollDeviceStatusAsync(deviceCode);
-	}
-
-	public CompletableFuture<Boolean> fetchEntitlementsAsync(String rsn)
-	{
-		return transport.fetchEntitlementsAsync(rsn);
-	}
-
-	public void setAuthToken(String token)
-	{
-		transport.setAuthToken(token);
-	}
-
-	public CompletableFuture<Boolean> updateRSN(String rsn, String accountType)
-	{
-		return transport.updateRSN(rsn, accountType);
-	}
-
-	public void clearAuth()
-	{
-		transport.clearAuth();
-	}
-
-	public boolean isAuthenticated()
-	{
-		return transport.isAuthenticated();
-	}
-
-	public boolean isPremium()
-	{
-		return transport.isPremium();
-	}
-
-	public void setPremium(boolean premium)
-	{
-		transport.setPremium(premium);
-	}
-
-	public boolean isRsnBlocked()
-	{
-		return transport.isRsnBlocked();
-	}
-
-	public void setOnAuthFailure(Runnable callback)
-	{
-		transport.setOnAuthFailure(callback);
-	}
-
-	public void setOnRefreshTokenChanged(Consumer<String> callback)
-	{
-		transport.setOnRefreshTokenChanged(callback);
-	}
-
-	// ============================================================================
-	// Flips / analysis / recommendations
-	// ============================================================================
-
-	public CompletableFuture<FlipAnalysis> getItemAnalysisAsync(int itemId)
-	{
-		return flips.getItemAnalysisAsync(itemId);
 	}
 
 	public CompletableFuture<FlipFinderResponse> getFlipRecommendationsAsync(
@@ -231,222 +114,10 @@ public class FlipSmartApiClient
 			filledSlots, isMembersWorld, config.minimumProfit(), config.minimumVolume(), favoritesOnly);
 	}
 
-	public CompletableFuture<Boolean> pushRsnCapitalAsync(String rsn, Long inventoryGp)
-	{
-		return flips.pushRsnCapitalAsync(rsn, inventoryGp);
-	}
-
-	public CompletableFuture<FavoritesResponse> getFavoritesAsync()
-	{
-		return favorites.getFavoritesAsync();
-	}
-
-	public CompletableFuture<Boolean> addFavoriteAsync(int itemId)
-	{
-		return favorites.addFavoriteAsync(itemId);
-	}
-
-	public CompletableFuture<Boolean> removeFavoriteAsync(int itemId)
-	{
-		return favorites.removeFavoriteAsync(itemId);
-	}
-
-	public CompletableFuture<FlipAdjustmentResponse> getFlipAdjustmentAsync(FlipAdjustmentRequest req)
-	{
-		return flips.getFlipAdjustmentAsync(req);
-	}
-
 	public void clearCache()
 	{
 		flips.clearCache();
 		marketData.clearCache();
-	}
-
-	public void setHardcoreWorld(boolean hardcoreWorld)
-	{
-		transport.setHardcoreWorld(hardcoreWorld);
-	}
-
-	/** The economy requests are made in right now ("main" or "hardcore"). */
-	public String currentEconomy()
-	{
-		return transport.currentEconomy();
-	}
-
-	public void invalidateCache(int itemId)
-	{
-		flips.invalidateCache(itemId);
-	}
-
-	// ============================================================================
-	// Transactions
-	// ============================================================================
-
-	public CompletableFuture<Void> recordTransactionAsync(TransactionRequest request)
-	{
-		return transactions.recordTransactionAsync(request);
-	}
-
-	public CompletableFuture<Void> recordTransactionAsync(int itemId, String itemName, String transactionType,
-			int quantity, long pricePerItem, String rsn)
-	{
-		return transactions.recordTransactionAsync(itemId, itemName, transactionType, quantity, pricePerItem, rsn);
-	}
-
-	public CompletableFuture<Void> recordHistoryBackfillBatchAsync(String rsn, List<HistoryBackfillEntry> entries)
-	{
-		return transactions.recordHistoryBackfillBatchAsync(rsn, entries);
-	}
-
-	// ============================================================================
-	// Active flips / completed flips / statistics
-	// ============================================================================
-
-	public CompletableFuture<ActiveFlipsResponse> getActiveFlipsAsync(String rsn)
-	{
-		return activeFlips.getActiveFlipsAsync(rsn);
-	}
-
-	public CompletableFuture<ActiveFlipsResponse> getActiveFlipsAsync()
-	{
-		return activeFlips.getActiveFlipsAsync();
-	}
-
-	public CompletableFuture<Boolean> dismissActiveFlipAsync(int itemId, String rsn)
-	{
-		return activeFlips.dismissActiveFlipAsync(itemId, rsn);
-	}
-
-	public CompletableFuture<Boolean> dismissPendingBuyAsync(int itemId, String rsn)
-	{
-		return activeFlips.dismissPendingBuyAsync(itemId, rsn);
-	}
-
-	public CompletableFuture<Boolean> cleanupStaleFlipsAsync(java.util.Set<Integer> activeItemIds, String rsn)
-	{
-		return activeFlips.cleanupStaleFlipsAsync(activeItemIds, rsn);
-	}
-
-	public CompletableFuture<Boolean> syncActiveFlipAsync(int itemId, String itemName, int filledQuantity,
-			int orderQuantity, long pricePerItem, String rsn)
-	{
-		return activeFlips.syncActiveFlipAsync(itemId, itemName, filledQuantity, orderQuantity, pricePerItem, rsn);
-	}
-
-	public CompletableFuture<Boolean> markActiveFlipSellingAsync(int itemId, String rsn)
-	{
-		return activeFlips.markActiveFlipSellingAsync(itemId, rsn);
-	}
-
-	public CompletableFuture<CompletedFlipsResponse> getCompletedFlipsAsync(int limit, String rsn)
-	{
-		return activeFlips.getCompletedFlipsAsync(limit, rsn);
-	}
-
-	public CompletableFuture<CompletedFlipsResponse> getCompletedFlipsAsync(int limit)
-	{
-		return activeFlips.getCompletedFlipsAsync(limit);
-	}
-
-	public CompletableFuture<FlipStatisticsResponse> getFlipStatisticsAsync(int days, String rsn)
-	{
-		return activeFlips.getFlipStatisticsAsync(days, rsn);
-	}
-
-	// ============================================================================
-	// Bank snapshots
-	// ============================================================================
-
-	public CompletableFuture<BankSnapshotResult> createBankSnapshotAsync(
-		String rsn,
-		List<BankItem> items,
-		List<BankItemId> inventoryItems,
-		List<BankItemId> gearItems,
-		long geOffersValue)
-	{
-		return bankSnapshots.createBankSnapshotAsync(rsn, items, inventoryItems, gearItems, geOffersValue);
-	}
-
-	// ============================================================================
-	// Market data: wiki prices, daily volume
-	// ============================================================================
-
-	public WikiPrice getWikiPrice(int itemId)
-	{
-		return marketData.getWikiPrice(itemId);
-	}
-
-	public WikiPrice getLastKnownWikiPrice(int itemId)
-	{
-		return marketData.getLastKnownWikiPrice(itemId);
-	}
-
-	public void fetchWikiPrices()
-	{
-		marketData.fetchWikiPrices();
-	}
-
-	public boolean needsWikiPriceRefresh()
-	{
-		return marketData.needsWikiPriceRefresh();
-	}
-
-	public CompletableFuture<Integer> getDailyVolumeAsync(int itemId)
-	{
-		return marketData.getDailyVolumeAsync(itemId);
-	}
-
-	public CompletableFuture<Integer> peekCachedDailyVolume(int itemId)
-	{
-		return marketData.peekCachedDailyVolume(itemId);
-	}
-
-	public Integer getCachedDailyVolume(int itemId)
-	{
-		return marketData.getCachedDailyVolume(itemId);
-	}
-
-	// ============================================================================
-	// Blocklists
-	// ============================================================================
-
-	public CompletableFuture<BlocklistsResponse> getBlocklistsAsync()
-	{
-		return blocklists.getBlocklistsAsync();
-	}
-
-	public CompletableFuture<Boolean> addItemToBlocklistAsync(int blocklistId, int itemId, String reason)
-	{
-		return blocklists.addItemToBlocklistAsync(blocklistId, itemId, reason);
-	}
-
-	public CompletableFuture<Boolean> addItemToBlocklistAsync(int blocklistId, int itemId)
-	{
-		return blocklists.addItemToBlocklistAsync(blocklistId, itemId);
-	}
-
-	// ============================================================================
-	// Offer actions
-	// ============================================================================
-
-	public CompletableFuture<OfferAdviceBatchResponse> postOfferActionsBatchAsync(List<OfferAdviceRequest> reqs)
-	{
-		return offerActions.postOfferActionsBatchAsync(reqs);
-	}
-
-	public CompletableFuture<SellPriceCheckResponse> postSellPriceCheckAsync(SellPriceCheckRequest req)
-	{
-		return offerActions.postSellPriceCheckAsync(req);
-	}
-
-	public CompletableFuture<PriceTargetResponse> getFirstListingAsync(int itemId, long buyPrice, long originalSellPrice, String rsn)
-	{
-		return priceTargets.getFirstListingAsync(itemId, buyPrice, originalSellPrice, rsn);
-	}
-
-	public CompletableFuture<ReadjustmentResponse> postReadjustmentAsync(int itemId, JsonObject body)
-	{
-		return priceTargets.postReadjustmentAsync(itemId, body);
 	}
 
 	public static JsonObject buildReadjustmentBody(String scenario, int ladder, long buyPrice, int totalQty,
@@ -475,29 +146,6 @@ public class FlipSmartApiClient
 		}
 		return body;
 	}
-
-	// ============================================================================
-	// Trade Station
-	// ============================================================================
-
-	public CompletableFuture<Boolean> pushTradeStationSlotsAsync(String rsn, List<Integer> itemIds)
-	{
-		return tradeStation.pushTradeStationSlotsAsync(rsn, itemIds);
-	}
-
-	// ============================================================================
-	// Active Flips snapshot mirror
-	// ============================================================================
-
-	public CompletableFuture<Boolean> pushActiveFlipsSnapshotAsync(String rsn, List<com.flipsmart.domain.flip.ActiveFlip> flips)
-	{
-		return activeFlipsSnapshot.pushActiveFlipsSnapshotAsync(rsn, flips);
-	}
-
-	// ============================================================================
-	// Static JSON body builders + in-flight dedup helper.
-	// Kept here as part of the stable, package-visible test surface.
-	// ============================================================================
 
 	public static JsonObject buildOfferActionBody(OfferAdviceRequest req)
 	{

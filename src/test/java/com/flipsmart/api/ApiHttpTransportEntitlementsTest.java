@@ -19,7 +19,7 @@ import static org.mockito.Mockito.mock;
  */
 public class ApiHttpTransportEntitlementsTest
 {
-	private final Gson gson = new Gson();
+	private final Gson gson = ApiHttpTransport.snakeCase(new Gson());
 	private ApiHttpTransport transport;
 
 	@Before

@@ -1,5 +1,6 @@
 package com.flipsmart.api.dto;
 
+import com.flipsmart.api.ApiHttpTransport;
 import com.flipsmart.api.dto.Dtos.BankSnapshotResponse;
 import com.flipsmart.api.dto.Dtos.BlocklistSummary;
 import com.flipsmart.api.dto.Dtos.BlocklistsResponse;
@@ -21,7 +22,7 @@ import static org.junit.Assert.assertTrue;
  */
 public class SeamDtoDeserializationTest
 {
-	private final Gson gson = new Gson();
+	private final Gson gson = ApiHttpTransport.snakeCase(new Gson());
 
 	@Test
 	public void flipStatisticsResponseMapsSnakeCaseKeys()

@@ -12,6 +12,7 @@ import com.flipsmart.PlayerSession;
 import com.flipsmart.recommend.ActionDecision;
 import com.flipsmart.recommend.ActionStep;
 import com.flipsmart.trading.OfferStore;
+import lombok.RequiredArgsConstructor;
 
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
@@ -48,6 +49,7 @@ import net.runelite.client.events.ConfigChanged;
  * the router delegates straight back to the plugin so the behavior and ordering
  * are preserved exactly.
  */
+@RequiredArgsConstructor
 public class EventRouter
 {
 	private static final String CONFIG_GROUP = "flipsmart";
@@ -64,24 +66,6 @@ public class EventRouter
 	private final GrandExchangeTracker grandExchangeTracker;
 	private final OfferStore offerStore;
 	private boolean bankChanged;
-
-	public EventRouter(FlipSmartPlugin plugin, Client client, FlipSmartConfig config,
-		PlayerSession session, OfflineSyncService offlineSyncService,
-		BankSnapshotService bankSnapshotService, GEHistoryService geHistoryService,
-		GeOfferDescriptionService geOfferDescriptionService, GrandExchangeTracker grandExchangeTracker,
-		OfferStore offerStore)
-	{
-		this.plugin = plugin;
-		this.client = client;
-		this.config = config;
-		this.session = session;
-		this.offlineSyncService = offlineSyncService;
-		this.bankSnapshotService = bankSnapshotService;
-		this.geHistoryService = geHistoryService;
-		this.geOfferDescriptionService = geOfferDescriptionService;
-		this.grandExchangeTracker = grandExchangeTracker;
-		this.offerStore = offerStore;
-	}
 
 	public void onConfigChanged(ConfigChanged configChanged)
 	{

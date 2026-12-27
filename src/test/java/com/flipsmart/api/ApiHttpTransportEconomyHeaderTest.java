@@ -20,7 +20,7 @@ import static org.mockito.Mockito.mock;
 public class ApiHttpTransportEconomyHeaderTest
 {
 	private final ApiHttpTransport transport =
-		new ApiHttpTransport(mock(OkHttpClient.class), new Gson(), mock(FlipSmartConfig.class));
+		new ApiHttpTransport(mock(OkHttpClient.class), ApiHttpTransport.snakeCase(new Gson()), mock(FlipSmartConfig.class));
 
 	private String economyHeader()
 	{
@@ -52,11 +52,11 @@ public class ApiHttpTransportEconomyHeaderTest
 	@Test
 	public void flipFinderNoticeDeserializes()
 	{
-		FlipFinderResponse withNotice = new Gson().fromJson(
+		FlipFinderResponse withNotice = ApiHttpTransport.snakeCase(new Gson()).fromJson(
 			"{\"recommendations\":[],\"notice\":\"Hardcore Worlds support is coming soon\"}", FlipFinderResponse.class);
 		assertEquals("Hardcore Worlds support is coming soon", withNotice.getNotice());
 
-		FlipFinderResponse legacy = new Gson().fromJson("{\"recommendations\":[]}", FlipFinderResponse.class);
+		FlipFinderResponse legacy = ApiHttpTransport.snakeCase(new Gson()).fromJson("{\"recommendations\":[]}", FlipFinderResponse.class);
 		assertNull(legacy.getNotice());
 	}
 
@@ -65,7 +65,7 @@ public class ApiHttpTransportEconomyHeaderTest
 	{
 		OkHttpClient http = mock(OkHttpClient.class);
 		when(http.newCall(org.mockito.ArgumentMatchers.any())).thenReturn(mock(Call.class));
-		ApiHttpTransport t = spy(new ApiHttpTransport(http, new Gson(), mock(FlipSmartConfig.class)));
+		ApiHttpTransport t = spy(new ApiHttpTransport(http, ApiHttpTransport.snakeCase(new Gson()), mock(FlipSmartConfig.class)));
 		CompletableFuture<Boolean> auth = new CompletableFuture<>();
 		doReturn(auth).when(t).ensureAuthenticatedAsync();
 

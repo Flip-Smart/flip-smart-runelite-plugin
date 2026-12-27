@@ -1,8 +1,11 @@
 package com.flipsmart.domain.offer;
 
+import lombok.RequiredArgsConstructor;
+
 /**
  * Represents a pending buy order in a GE slot.
  */
+@RequiredArgsConstructor
 public class PendingOrder
 {
 	public final int itemId;
@@ -12,15 +15,4 @@ public class PendingOrder
 	public final long pricePerItem;
 	public final Long recommendedSellPrice;
 	public final int slot;
-
-	public PendingOrder(int itemId, String itemName, int quantity, int quantityFilled, long pricePerItem, Long recommendedSellPrice, int slot)
-	{
-		this.itemId = itemId;
-		this.itemName = itemName;
-		this.quantity = quantity;
-		this.quantityFilled = quantityFilled;
-		this.pricePerItem = pricePerItem;
-		this.recommendedSellPrice = recommendedSellPrice;
-		this.slot = slot;
-	}
 }

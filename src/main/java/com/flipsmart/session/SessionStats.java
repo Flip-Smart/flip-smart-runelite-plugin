@@ -7,6 +7,7 @@ import com.flipsmart.util.TimeUtils;
 
 import java.util.List;
 import java.util.Locale;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Pure session-performance math: realised profit from completed flips sold within
@@ -107,19 +108,15 @@ public final class SessionStats
 		return String.format(Locale.ROOT, "%02d:%02d:%02d", hours, minutes, seconds);
 	}
 
+	@RequiredArgsConstructor
 	public static final class ProfitBase
 	{
 		public static final ProfitBase EMPTY = new ProfitBase(0L, 0L);
 		public final long realisedProfit;
 		public final long unrealisedProfit;
-
-		public ProfitBase(long realisedProfit, long unrealisedProfit)
-		{
-			this.realisedProfit = realisedProfit;
-			this.unrealisedProfit = unrealisedProfit;
-		}
 	}
 
+	@RequiredArgsConstructor
 	public static final class Snapshot
 	{
 		public final long realisedProfit;
@@ -127,15 +124,5 @@ public final class SessionStats
 		public final long activeMs;
 		public final Long realisedGpPerHour;
 		public final Long projectedGpPerHour;
-
-		public Snapshot(long realisedProfit, long projectedProfit, long activeMs,
-						Long realisedGpPerHour, Long projectedGpPerHour)
-		{
-			this.realisedProfit = realisedProfit;
-			this.projectedProfit = projectedProfit;
-			this.activeMs = activeMs;
-			this.realisedGpPerHour = realisedGpPerHour;
-			this.projectedGpPerHour = projectedGpPerHour;
-		}
 	}
 }

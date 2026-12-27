@@ -9,6 +9,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntFunction;
 import java.util.function.LongSupplier;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Fires a RuneLite notification when a Grand Exchange offer needs the player's action,
@@ -23,6 +25,7 @@ import java.util.function.LongSupplier;
  * the notification is disabled, and honours the player's global notification settings
  * unless they opt into overriding them.
  */
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class ActionAlertNotifier
 {
 	/** Minimum gap before the same alert key may fire again. */
@@ -46,17 +49,6 @@ public class ActionAlertNotifier
 		BooleanSupplier clientFocused)
 	{
 		this(notifier, config, itemNames, clientFocused, System::currentTimeMillis);
-	}
-
-	/** Test seam: inject a deterministic clock. */
-	ActionAlertNotifier(Notifier notifier, FlipSmartConfig config, IntFunction<String> itemNames,
-		BooleanSupplier clientFocused, LongSupplier clock)
-	{
-		this.notifier = notifier;
-		this.config = config;
-		this.itemNames = itemNames;
-		this.clientFocused = clientFocused;
-		this.clock = clock;
 	}
 
 	/**

@@ -1,6 +1,8 @@
 package com.flipsmart.trading;
 
+import lombok.AccessLevel;
 import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Identity of one Grand Exchange order.
@@ -11,20 +13,13 @@ import lombok.Getter;
  * reuse the same slot, so a new order never inherits the previous one's progress.</p>
  */
 @Getter
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class OfferIdentity
 {
 	private final int slot;
 	private final int itemId;
 	private final boolean buy;
 	private final int generation;
-
-	private OfferIdentity(int slot, int itemId, boolean buy, int generation)
-	{
-		this.slot = slot;
-		this.itemId = itemId;
-		this.buy = buy;
-		this.generation = generation;
-	}
 
 	public static OfferIdentity of(int slot, int itemId, boolean buy, int generation)
 	{

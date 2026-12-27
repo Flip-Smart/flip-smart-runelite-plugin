@@ -2,7 +2,10 @@ package com.flipsmart.trading;
 
 import com.flipsmart.domain.offer.OfferRecord;
 import com.flipsmart.domain.offer.OfferTransition;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
 
+@AllArgsConstructor(access = AccessLevel.PACKAGE)
 public final class OfferEvent
 {
     public final OfferTransition.Kind kind;
@@ -23,17 +26,5 @@ public final class OfferEvent
         int slotGeneration, int slot)
     {
         this(kind, record, newlyFilledQuantity, newlySpent, slotGeneration, slot, false);
-    }
-
-    OfferEvent(OfferTransition.Kind kind, OfferRecord record, int newlyFilledQuantity, long newlySpent,
-        int slotGeneration, int slot, boolean replaces)
-    {
-        this.kind = kind;
-        this.record = record;
-        this.newlyFilledQuantity = newlyFilledQuantity;
-        this.newlySpent = newlySpent;
-        this.slotGeneration = slotGeneration;
-        this.slot = slot;
-        this.replaces = replaces;
     }
 }

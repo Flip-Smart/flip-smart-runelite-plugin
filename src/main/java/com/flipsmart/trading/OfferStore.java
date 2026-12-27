@@ -319,7 +319,7 @@ public final class OfferStore
         {
             return;
         }
-        byOfferId.put(offerId, current.withActivityAtMillis(millis));
+        byOfferId.put(offerId, current.withLastActivityAtMillis(millis));
     }
 
     /**

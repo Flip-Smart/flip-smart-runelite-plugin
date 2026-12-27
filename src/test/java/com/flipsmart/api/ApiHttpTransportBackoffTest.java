@@ -40,7 +40,7 @@ public class ApiHttpTransportBackoffTest
 		call = mock(Call.class);
 		when(httpClient.newCall(any(Request.class))).thenReturn(call);
 		gate = new ApiBackoffGate(new Random(1), () -> now[0]);
-		transport = new ApiHttpTransport(httpClient, new Gson(), mock(FlipSmartConfig.class), gate);
+		transport = new ApiHttpTransport(httpClient, ApiHttpTransport.snakeCase(new Gson()), mock(FlipSmartConfig.class), gate);
 	}
 
 	private static Request request()

@@ -1,6 +1,8 @@
 package com.flipsmart.trading;
 
 import com.flipsmart.util.GeTax;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Market-based metrics for an active-flip card row (margin, ROI, profit potential,
@@ -9,20 +11,13 @@ import com.flipsmart.util.GeTax;
  */
 public final class ActiveFlipCardMetrics
 {
+	@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 	public static final class Result
 	{
 		public final long margin;
 		public final double roi;
 		public final long totalTax;
 		public final long positionNetPerUnit;
-
-		Result(long margin, double roi, long totalTax, long positionNetPerUnit)
-		{
-			this.margin = margin;
-			this.roi = roi;
-			this.totalTax = totalTax;
-			this.positionNetPerUnit = positionNetPerUnit;
-		}
 	}
 
 	private ActiveFlipCardMetrics()

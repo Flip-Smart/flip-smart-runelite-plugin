@@ -1,5 +1,6 @@
 package com.flipsmart;
 
+import com.flipsmart.api.ApiHttpTransport;
 import com.flipsmart.api.dto.Dtos.FavoriteItem;
 import com.flipsmart.api.dto.Dtos.FavoritesResponse;
 import com.flipsmart.api.dto.Dtos.PluginSyncResponse;
@@ -12,7 +13,7 @@ import static org.junit.Assert.assertTrue;
 
 public class FavoritesDtoParsingTest
 {
-	private final Gson gson = new Gson();
+	private final Gson gson = ApiHttpTransport.snakeCase(new Gson());
 
 	@Test
 	public void parsesFavoritesResponse()

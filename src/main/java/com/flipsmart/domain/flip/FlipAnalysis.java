@@ -1,29 +1,23 @@
 package com.flipsmart.domain.flip;
 
-import com.google.gson.annotations.SerializedName;
 import lombok.Data;
 
 @Data
 public class FlipAnalysis
 {
-	@SerializedName("item_id")
 	private int itemId;
 
-	@SerializedName("item_name")
 	private String itemName;
 
 	private boolean members;
 
-	@SerializedName("buy_limit")
 	private Integer buyLimit;
 
-	@SerializedName("current_prices")
 	private CurrentPrices currentPrices;
 
 	private Liquidity liquidity;
 	private Risk risk;
 
-	@SerializedName("historical_data")
 	private HistoricalData historicalData;
 
 	@Data
@@ -32,10 +26,8 @@ public class FlipAnalysis
 		private Long high;
 		private Long low;
 
-		@SerializedName("ge_tax")
 		private Long geTax;
 
-		@SerializedName("roi_percent")
 		private Double roiPercent;
 	}
 
@@ -45,7 +37,6 @@ public class FlipAnalysis
 		private Double score;
 		private String rating;
 
-		@SerializedName("total_volume_per_hour")
 		private Double totalVolumePerHour;
 	}
 
@@ -61,7 +52,6 @@ public class FlipAnalysis
 	{
 		private String timeframe;
 
-		@SerializedName("avg_price")
 		private Long avgPrice;
 	}
 
