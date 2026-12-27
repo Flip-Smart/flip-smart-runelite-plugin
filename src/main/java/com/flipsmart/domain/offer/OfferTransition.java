@@ -12,21 +12,14 @@ public final class OfferTransition
     public final Kind kind;
     public final OfferRecord record;      // updated record (null only when REJECTED with no prior)
     public final int newlyFilledQuantity; // fill delta for this signal (also nonzero on PLACED with an immediate fill, and on CANCELLED carrying a residual fill)
-    public final long newlySpent;         // GP delta for this signal (nonzero on the same transitions as newlyFilledQuantity)
 
-    public static OfferTransition of(Kind kind, OfferRecord record, int newlyFilledQuantity, long newlySpent)
-    {
-        return new OfferTransition(kind, record, newlyFilledQuantity, newlySpent);
-    }
-
-    /** Convenience overload for transitions where no GP was spent (NONE, PLACED, CANCELLED, COLLECTED). */
     public static OfferTransition of(Kind kind, OfferRecord record, int newlyFilledQuantity)
     {
-        return new OfferTransition(kind, record, newlyFilledQuantity, 0L);
+        return new OfferTransition(kind, record, newlyFilledQuantity);
     }
 
     public static OfferTransition rejected(OfferRecord unchanged)
     {
-        return new OfferTransition(Kind.REJECTED, unchanged, 0, 0L);
+        return new OfferTransition(Kind.REJECTED, unchanged, 0);
     }
 }

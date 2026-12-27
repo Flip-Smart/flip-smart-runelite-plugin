@@ -22,11 +22,9 @@ public class FavoritesDtoParsingTest
 			+ "\"buy_price\":1900000,\"sell_price\":2000000,\"buy_limit\":70,\"margin\":80000,\"profit\":5600000,"
 			+ "\"volume\":5000000,\"risk_score\":20,\"risk_rating\":\"Very Low\"}],\"count\":1}";
 		FavoritesResponse r = gson.fromJson(json, FavoritesResponse.class);
-		assertEquals(1, r.getCount());
 		FavoriteItem item = r.getItems().get(0);
 		assertEquals(4151, item.getItemId());
 		assertEquals("Abyssal whip", item.getItemName());
-		assertEquals(80000, item.getMargin());
 		assertEquals(5600000, item.getProfit());
 		assertEquals(5000000, item.getVolume());
 		assertEquals("Very Low", item.getRiskRating());

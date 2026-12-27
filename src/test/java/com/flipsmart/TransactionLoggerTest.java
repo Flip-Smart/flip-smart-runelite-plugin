@@ -5,7 +5,7 @@ import com.flipsmart.domain.offer.OfferRecord;
 import com.flipsmart.domain.offer.OfferState;
 import com.flipsmart.domain.offer.OfferTransition;
 import com.flipsmart.trading.OfferEvent;
-import com.flipsmart.trading.OfferEventMapper;
+import com.flipsmart.domain.offer.OfferSignal;
 import com.flipsmart.trading.OfferStore;
 import com.flipsmart.trading.RoundTripLedger;
 import com.flipsmart.trading.TransactionLogger;
@@ -61,9 +61,9 @@ public class TransactionLoggerTest
         TransactionLogger logger = newLogger(RSN);
         store.addListener(logger::onOfferEvent);
 
-        store.apply(OfferEventMapper.toSignal(0, GrandExchangeOfferState.BUYING, 571,
+        store.apply(new OfferSignal(0, GrandExchangeOfferState.BUYING, 571,
             "Water orb", 10, 1736, 0, 0L), 1700000000000L);
-        store.apply(OfferEventMapper.toSignal(0, GrandExchangeOfferState.BOUGHT, 571,
+        store.apply(new OfferSignal(0, GrandExchangeOfferState.BOUGHT, 571,
             "Water orb", 10, 1736, 10, 17360L), 1700000001000L);
 
         assertEquals("held quantity tracks the buy", 10, roundTripLedger.heldQuantity(RSN, 571));
@@ -145,7 +145,7 @@ public class TransactionLoggerTest
 
         // Login burst: the offer now reads 30,000 sold (the tail filled offline).
         store.apply(
-            OfferEventMapper.toSignal(3, GrandExchangeOfferState.SOLD, 28924,
+            new OfferSignal(3, GrandExchangeOfferState.SOLD, 28924,
                 "Sunfire splinters", 30000, 384, 30000, 30000L * 384),
             1700000600000L);
 
@@ -390,15 +390,15 @@ public class TransactionLoggerTest
         OfferStore store = new OfferStore();
         store.addListener(newLogger(RSN)::onOfferEvent);
 
-        store.apply(OfferEventMapper.toSignal(0, GrandExchangeOfferState.BUYING, waterOrbId,
+        store.apply(new OfferSignal(0, GrandExchangeOfferState.BUYING, waterOrbId,
             "Water orb", 10, 1736, 0, 0L), 1700000000000L);
-        store.apply(OfferEventMapper.toSignal(0, GrandExchangeOfferState.BOUGHT, waterOrbId,
+        store.apply(new OfferSignal(0, GrandExchangeOfferState.BOUGHT, waterOrbId,
             "Water orb", 10, 1736, 10, 17360L), 1700000001000L);
-        store.apply(OfferEventMapper.toSignal(0, GrandExchangeOfferState.EMPTY, waterOrbId,
+        store.apply(new OfferSignal(0, GrandExchangeOfferState.EMPTY, waterOrbId,
             "Water orb", 0, 0, 0, 0L), 1700000002000L);
-        store.apply(OfferEventMapper.toSignal(0, GrandExchangeOfferState.BUYING, natureRuneId,
+        store.apply(new OfferSignal(0, GrandExchangeOfferState.BUYING, natureRuneId,
             "Nature rune", 10, 200, 0, 0L), 1700000003000L);
-        store.apply(OfferEventMapper.toSignal(0, GrandExchangeOfferState.BOUGHT, natureRuneId,
+        store.apply(new OfferSignal(0, GrandExchangeOfferState.BOUGHT, natureRuneId,
             "Nature rune", 10, 200, 10, 2000L), 1700000004000L);
 
         Integer firstOrder = null;

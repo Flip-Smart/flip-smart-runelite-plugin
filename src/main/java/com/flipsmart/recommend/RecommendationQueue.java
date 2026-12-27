@@ -173,18 +173,6 @@ public final class RecommendationQueue
 	public void skipToNextSurfaceable(
 		Set<Integer> activeItemIds,
 		ToLongFunction<FlipRecommendation> profitFn,
-		int minProfit)
-	{
-		skipToNextSurfaceable(activeItemIds, profitFn, minProfit, id -> false);
-	}
-
-	/**
-	 * As above, but also skips items inside their post-skip cooldown so the cursor never
-	 * lands on a recently-skipped item (AC2).
-	 */
-	public void skipToNextSurfaceable(
-		Set<Integer> activeItemIds,
-		ToLongFunction<FlipRecommendation> profitFn,
 		int minProfit,
 		java.util.function.IntPredicate isCoolingDown)
 	{

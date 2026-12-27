@@ -9,12 +9,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Pins the defensive entitlement-parsing behavior extracted from
- * {@code ApiHttpTransport.fetchEntitlementsAsync}. The branches below mirror the
- * exact hand-rolled guards that were in the transport: premium defaults to false
- * unless {@code is_premium} is a JSON primitive that reads truthy; an rsn is
- * blocked only when {@code rsn_entitlement.status == "blocked"}; everything is
- * safe on null/missing values.
+ * Pins entitlement parsing: an rsn is blocked only when {@code rsn_entitlement.status == "blocked"},
+ * and null, missing or empty payloads are safe. Premium is deliberately not read from this payload.
  */
 public class EntitlementsResponseTest
 {
@@ -25,53 +21,12 @@ public class EntitlementsResponseTest
 		return EntitlementsResponse.fromJson(gson, json);
 	}
 
-	// ---- premium branches ----
-
 	@Test
-	public void premiumTrueWhenIsPremiumTrue()
+	public void unreadPremiumShapeDoesNotStopBlockParsing()
 	{
-		assertTrue(parse("{\"is_premium\":true}").isPremium());
-	}
-
-	@Test
-	public void premiumFalseWhenIsPremiumFalse()
-	{
-		assertFalse(parse("{\"is_premium\":false}").isPremium());
-	}
-
-	@Test
-	public void premiumFalseWhenIsPremiumMissing()
-	{
-		assertFalse(parse("{}").isPremium());
-	}
-
-	@Test
-	public void premiumFalseWhenIsPremiumNonPrimitive()
-	{
-		// A non-primitive (object) is_premium must default to false WITHOUT throwing,
-		// so the rest of the payload (rsn_entitlement) is still evaluated.
+		// Premium comes from the flip-finder payload only, so whatever shape it has here is ignored.
 		EntitlementsResponse r = parse("{\"is_premium\":{},\"rsn_entitlement\":{\"status\":\"blocked\"}}");
-		assertFalse(r.isPremium());
-		assertTrue("non-primitive premium must not abort rsn parsing", r.isRsnBlocked());
-	}
-
-	@Test
-	public void premiumFalseWhenIsPremiumNull()
-	{
-		assertFalse(parse("{\"is_premium\":null}").isPremium());
-	}
-
-	@Test
-	public void premiumFalseForNestedOnlySnapshotShape()
-	{
-		// The entitlements snapshot carries premium nested under rsn_entitlement. This DTO
-		// reads ONLY a top-level is_premium, so a nested-only payload reads false. Premium is
-		// sourced from the flip-finder payload, and ApiHttpTransport.applyEntitlements no longer
-		// writes premium from this payload at all (#1087) — re-sourcing it here previously
-		// downgraded premium players to the free slot tier (see the /plugin/sync regression).
-		String snapshot = "{\"user_id\":1,\"has_any_premium\":true,"
-			+ "\"rsn_entitlement\":{\"is_premium\":true,\"status\":\"active\"}}";
-		assertFalse(parse(snapshot).isPremium());
+		assertTrue("premium shape must not abort rsn parsing", r.isRsnBlocked());
 	}
 
 	// ---- rsn-entitlement branches ----
@@ -109,26 +64,23 @@ public class EntitlementsResponseTest
 	// ---- whole-body safety ----
 
 	@Test
-	public void emptyBodyIsSafeBothFalse()
+	public void emptyBodyIsNotBlocked()
 	{
 		EntitlementsResponse r = parse("");
-		assertFalse(r.isPremium());
 		assertFalse(r.isRsnBlocked());
 	}
 
 	@Test
-	public void nullBodyIsSafeBothFalse()
+	public void nullBodyIsNotBlocked()
 	{
 		EntitlementsResponse r = parse(null);
-		assertFalse(r.isPremium());
 		assertFalse(r.isRsnBlocked());
 	}
 
 	@Test
-	public void premiumAndBlockedTogether()
+	public void blockedEvenWhenPremium()
 	{
 		EntitlementsResponse r = parse("{\"is_premium\":true,\"rsn_entitlement\":{\"status\":\"blocked\"}}");
-		assertTrue(r.isPremium());
 		assertTrue(r.isRsnBlocked());
 	}
 }

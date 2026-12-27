@@ -10,11 +10,9 @@ import com.flipsmart.domain.offer.OfferRecord;
 import com.flipsmart.domain.offer.OfferSignal;
 import com.flipsmart.domain.offer.OfferState;
 import com.flipsmart.domain.offer.OfferTransition;
-import com.flipsmart.domain.offer.PendingOrder;
 import com.flipsmart.recommend.CollectOrigin;
 import com.flipsmart.recommend.ManualSellFocus;
 import com.flipsmart.recommend.SmartSellPricer;
-import com.flipsmart.trading.OfferEventMapper;
 import com.flipsmart.trading.OfferStore;
 import com.flipsmart.util.ItemUtils;
 import java.util.List;
@@ -62,7 +60,7 @@ public class GrandExchangeTracker
 	@Setter
 	private ActiveOfferAdvisorService activeOfferAdvisorService;
 	@Setter
-	private java.util.function.BooleanSupplier adjustmentPromptsEnabled;
+	private java.util.function.BooleanSupplier adjustmentPromptsEnabled = () -> false;
 	@Setter
 	private FlipSmartConfig config;
 
@@ -70,40 +68,40 @@ public class GrandExchangeTracker
 	@Setter
 	private Supplier<Optional<String>> rsnSupplier;
 	@Setter
-	private Runnable onPanelRefresh;
+	private Runnable onPanelRefresh = () -> { };
 	@Setter
-	private Runnable onActiveFlipsRefresh;
+	private Runnable onActiveFlipsRefresh = () -> { };
 	@Setter
-	private Consumer<List<PendingOrder>> onPendingOrdersUpdate;
+	private Runnable onPendingOrdersUpdate = () -> { };
 	@Setter
-	private Consumer<FocusedFlip> onFocusChanged;
+	private Consumer<FocusedFlip> onFocusChanged = focus -> { };
 	@Setter
-	private BiConsumer<Integer, Boolean> onFocusClear;
+	private BiConsumer<Integer, Boolean> onFocusClear = (itemId, isBuy) -> { };
 	// Fires on every order submission (buy or sell), for BOTH manual and Auto, unlike
 	// onFocusClear which is skipped during Auto. Used to mark Flip Finder-sourced buys.
 	@Setter
-	private BiConsumer<Integer, Boolean> onOrderSubmitted;
+	private BiConsumer<Integer, Boolean> onOrderSubmitted = (itemId, isBuy) -> { };
 	// Notifies the V9 ladder of sell-side fills so it can decrement remaining qty, accrue
 	// realized profit, re-anchor its timer on a partial, and clear state on completion.
 	@Setter
-	private V9SellFillHandler onV9SellFill;
+	private V9SellFillHandler onV9SellFill = (itemId, qty, price, complete) -> { };
 	// Notifies the V9 ladder of a cancelled sell (the manual-relist signal) so it re-anchors.
 	@Setter
-	private IntConsumer onV9SellCancelled;
+	private IntConsumer onV9SellCancelled = itemId -> { };
 	// Notifies the V9 ladder when a NEW sell offer is actually placed, so the ladder arms and
 	// its timer anchors to the real listing moment — not to when we merely suggested a price.
 	@Setter
-	private IntConsumer onV9SellListed;
+	private IntConsumer onV9SellListed = itemId -> { };
 	@Setter
-	private IntFunction<Long> displayedSellPriceProvider;
+	private IntFunction<Long> displayedSellPriceProvider = itemId -> null;
 	@Setter
-	private IntFunction<Long> marketHighProvider;
+	private IntFunction<Long> marketHighProvider = itemId -> null;
 	@Setter
-	private BiConsumer<Integer, Runnable> oneShotScheduler;
+	private BiConsumer<Integer, Runnable> oneShotScheduler = (delayMs, action) -> { };
 	// Cost basis straight from the offer store, so a manual exit can be priced without
 	// the backend's slot-capped active-flips list.
 	@Setter
-	private AwaitingSaleLots.BasisLookup buyBasisProvider;
+	private AwaitingSaleLots.BasisLookup buyBasisProvider = (itemId, quantity) -> null;
 
 	// Debounce: prevent duplicate autoFocusOnActiveFlip calls for the same item
 	private volatile int lastAutoFocusItemId;
@@ -233,7 +231,7 @@ public class GrandExchangeTracker
 
 		// A cancelled sell is the player's manual-adjustment signal (OSRS requires
 		// cancel-to-relist): re-anchor any V9 ladder that owns this item.
-		if (ctx.state == GrandExchangeOfferState.CANCELLED_SELL && onV9SellCancelled != null)
+		if (ctx.state == GrandExchangeOfferState.CANCELLED_SELL)
 		{
 			onV9SellCancelled.accept(ctx.itemId);
 		}
@@ -248,13 +246,12 @@ public class GrandExchangeTracker
 			syncCancelledPartialBuy(ctx, previousOffer);
 		}
 
-		if (!ctx.isBuy)
-		{
-			reAddUnsoldItemsOnSellCancel(ctx, previousOffer);
-		}
-
 		int totalQuantity = previousOffer.getTotalQuantity() > 0
 			? previousOffer.getTotalQuantity() : ctx.totalQuantity;
+		if (!ctx.isBuy)
+		{
+			reAddUnsoldItemsOnSellCancel(ctx, totalQuantity - ctx.quantitySold);
+		}
 
 		// Route the cancellation through apply() so it emits a CANCELLED OfferEvent that the
 		// transaction listener records — its residual fill is the final cancellation
@@ -308,10 +305,8 @@ public class GrandExchangeTracker
 		return records;
 	}
 
-	private void reAddUnsoldItemsOnSellCancel(OfferContext ctx, OfferRecord sellOffer)
+	private void reAddUnsoldItemsOnSellCancel(OfferContext ctx, int remaining)
 	{
-		int orderTotal = sellOffer.getTotalQuantity() > 0 ? sellOffer.getTotalQuantity() : ctx.totalQuantity;
-		int remaining = orderTotal - ctx.quantitySold;
 		if (remaining > 0)
 		{
 			session.addCollectedItem(ctx.itemId, remaining, CollectOrigin.COMPLETED_BUY, System.currentTimeMillis());
@@ -343,7 +338,7 @@ public class GrandExchangeTracker
 		String rsn = getRsn().orElse(null);
 		if (rsn != null)
 		{
-			long pricePerItem = (ctx.quantitySold > 0) ? ctx.spent / ctx.quantitySold : 0;
+			long pricePerItem = ctx.spent / ctx.quantitySold;
 			log.debug("Syncing cancelled order quantity to backend: {} x{} (was {})",
 				ctx.itemName, ctx.quantitySold, cancelledOffer.getTotalQuantity());
 			apiClient.syncActiveFlipAsync(
@@ -384,7 +379,7 @@ public class GrandExchangeTracker
 		{
 			handleCollectedSellOffer(collectedOffer);
 		}
-		else if (collectedOffer.isBuy() && collectedOffer.getFilledQuantity() == 0)
+		else
 		{
 			handleEmptyBuyWithZeroFills(collectedOffer);
 		}
@@ -412,7 +407,7 @@ public class GrandExchangeTracker
 
 	private OfferSignal emptySignal(int slot, OfferRecord record)
 	{
-		return OfferEventMapper.toSignal(
+		return new OfferSignal(
 			slot, GrandExchangeOfferState.EMPTY, record.getItemId(), record.getItemName(),
 			record.getTotalQuantity(), record.getPrice(), record.getFilledQuantity(), record.getSpent());
 	}
@@ -562,7 +557,7 @@ public class GrandExchangeTracker
 		if (newQuantity > 0)
 		{
 			applyFillSideEffects(ctx, newQuantity);
-			if (!ctx.isBuy && onV9SellFill != null)
+			if (!ctx.isBuy)
 			{
 				onV9SellFill.onSellFill(ctx.itemId, newQuantity, ctx.price,
 					ctx.state == GrandExchangeOfferState.SOLD);
@@ -577,7 +572,7 @@ public class GrandExchangeTracker
 			{
 				if (ctx.isBuy)
 				{
-					autoRecommendService.resetAdjustmentTimer(ctx.itemId, ctx.price);
+					autoRecommendService.resetAdjustmentTimer(ctx.itemId);
 				}
 				else
 				{
@@ -701,20 +696,22 @@ public class GrandExchangeTracker
 		}
 		else if (!isBuy)
 		{
-			handleImmediateFillSell(itemId, itemName);
+			handleSellListed(itemId, itemName);
 		}
 	}
 
-	private void handleImmediateFillSell(int itemId, String itemName)
+	private void handleSellListed(int itemId, String itemName)
 	{
-		log.debug("Immediate-fill sell for {} - performing sell bookkeeping", itemName);
+		log.debug("Sell order placed for {} - marking active flip as selling", itemName);
 		clearListPrompt(itemId);
 		String rsn = getRsn().orElse(null);
 		if (rsn != null)
 		{
 			apiClient.markActiveFlipSellingAsync(itemId, rsn);
 		}
-		// Don't remove recommended price — preserve for cancel recovery
+		// Don't remove recommended price here — if the sell is cancelled, we need it
+		// to re-show the sell overlay with the correct price. Price is cleaned up when
+		// the buy is cancelled or the flip is dismissed.
 		if (isAutoRecommendActive())
 		{
 			autoRecommendService.onSellOrderPlaced(itemId);
@@ -753,8 +750,8 @@ public class GrandExchangeTracker
 		}
 		else if (manualAdjustmentTracker != null && isAdjustmentPromptsEnabled())
 		{
-			manualAdjustmentTracker.scheduleBuyAdjustment(
-				ctx.itemId, ctx.itemName, ctx.slot, ctx.price);
+			manualAdjustmentTracker.scheduleAdjustment(
+				ctx.itemId, ctx.itemName, true, ctx.slot, ctx.price);
 		}
 
 		// The placement transaction is recorded by TransactionLogger off the PLACED event.
@@ -762,35 +759,17 @@ public class GrandExchangeTracker
 
 	private void recordNewSellOrder(OfferContext ctx)
 	{
-		log.debug("Sell order placed for {} x{} - marking active flip as selling", ctx.itemName, ctx.totalQuantity);
-		clearListPrompt(ctx.itemId);
-		if (onV9SellListed != null)
-		{
-			onV9SellListed.accept(ctx.itemId);
-		}
-		String rsn = getRsn().orElse(null);
-		if (rsn != null)
-		{
-			apiClient.markActiveFlipSellingAsync(ctx.itemId, rsn);
-		}
-
-		// Don't remove recommended price here — if the sell is cancelled, we need it
-		// to re-show the sell overlay with the correct price. Price is cleaned up when
-		// the buy is cancelled or the flip is dismissed.
-
-		if (isAutoRecommendActive())
-		{
-			autoRecommendService.onSellOrderPlaced(ctx.itemId);
-		}
+		onV9SellListed.accept(ctx.itemId);
+		handleSellListed(ctx.itemId, ctx.itemName);
 
 		// Schedule sell-side adjustment timer for manual mode
-		if (!isAutoRecommendActive() && manualAdjustmentTracker != null && isAdjustmentPromptsEnabled())
+		if (isManualPromptMode() && isAdjustmentPromptsEnabled())
 		{
 			// Use the buy price as cost basis — fall back to sell price if unavailable
 			Long buyPrice = session.getRecommendedPrice(ctx.itemId);
 			long averageBuyPrice = (buyPrice != null && buyPrice > 0) ? buyPrice : ctx.price;
-			manualAdjustmentTracker.scheduleSellAdjustment(
-				ctx.itemId, ctx.itemName, ctx.slot, ctx.price, averageBuyPrice);
+			manualAdjustmentTracker.scheduleAdjustment(
+				ctx.itemId, ctx.itemName, false, ctx.slot, averageBuyPrice);
 		}
 
 		OfferAdviceResponse priorAdvice = (activeOfferAdvisorService != null)
@@ -859,9 +838,7 @@ public class GrandExchangeTracker
 			// Re-attempt over the next few game ticks instead of falling to the slow
 			// async path or giving up — that lag is what made the re-sell focus
 			// arrive late or not show at all.
-			pendingSellFocusItemId = itemId;
-			pendingSellFocusTicksLeft = SELL_FOCUS_RETRY_TICKS;
-			pendingSellFocusManual = false;
+			armPendingSellFocus(itemId, false);
 			return;
 		}
 
@@ -882,9 +859,7 @@ public class GrandExchangeTracker
 		// just-opened sell screen, so a single one-shot lookup returned no match
 		// and the sell target silently never filled. Arm the same bounded tick-
 		// retry auto mode gets, re-issuing the backend lookup until it resolves.
-		pendingSellFocusItemId = itemId;
-		pendingSellFocusTicksLeft = SELL_FOCUS_RETRY_TICKS;
-		pendingSellFocusManual = true;
+		armPendingSellFocus(itemId, true);
 		tryAsyncSellFocus(itemId);
 	}
 
@@ -908,12 +883,12 @@ public class GrandExchangeTracker
 			return false;
 		}
 
-		AwaitingSaleLots.BuyBasis basis = buyBasisProvider != null ? buyBasisProvider.apply(itemId, inventoryCount) : null;
+		AwaitingSaleLots.BuyBasis basis = buyBasisProvider.apply(itemId, inventoryCount);
 		Long sellPrice = ManualSellFocus.resolveSellPrice(
-			displayedSellPriceProvider != null ? displayedSellPriceProvider.apply(itemId) : null,
+			displayedSellPriceProvider.apply(itemId),
 			session != null ? session.getRecommendedPrice(itemId) : null,
 			basis != null ? basis.avgBuyPrice : 0,
-			marketHigh(itemId));
+			marketHighProvider.apply(itemId));
 		if (sellPrice == null)
 		{
 			return false;
@@ -921,12 +896,7 @@ public class GrandExchangeTracker
 
 		String itemName = basis != null && basis.itemName != null
 			? basis.itemName : ItemUtils.getItemName(itemManager, itemId);
-		FocusedFlip focus = FocusedFlip.forSell(itemId, itemName, sellPrice, inventoryCount,
-			config != null ? config.priceOffset() : 0, basis != null ? basis.avgBuyPrice : 0);
-		if (onFocusChanged != null)
-		{
-			SwingUtilities.invokeLater(() -> onFocusChanged.accept(focus));
-		}
+		focusSell(itemId, itemName, sellPrice, inventoryCount, basis != null ? basis.avgBuyPrice : 0);
 		log.debug("Manual sell focus resolved locally: {} @ {} gp (qty: inv={})",
 			itemName, sellPrice, inventoryCount);
 		return true;
@@ -1020,6 +990,13 @@ public class GrandExchangeTracker
 		}
 	}
 
+	private void armPendingSellFocus(int itemId, boolean manual)
+	{
+		pendingSellFocusItemId = itemId;
+		pendingSellFocusTicksLeft = SELL_FOCUS_RETRY_TICKS;
+		pendingSellFocusManual = manual;
+	}
+
 	private void clearPendingSellFocus()
 	{
 		pendingSellFocusItemId = -1;
@@ -1070,7 +1047,7 @@ public class GrandExchangeTracker
 		}
 
 		// Sync inventory-corrected quantity to API if inventory has more
-		if (inventoryCount > matchingFlip.getTotalQuantity() && inventoryCount > 0 && rsn != null)
+		if (inventoryCount > matchingFlip.getTotalQuantity() && rsn != null)
 		{
 			int orderQty = matchingFlip.getOrderQuantity() > 0
 				? matchingFlip.getOrderQuantity() : inventoryCount;
@@ -1118,21 +1095,15 @@ public class GrandExchangeTracker
 		return Math.min(apiQuantity, inventoryCount);
 	}
 
-	private Long marketHigh(int itemId)
-	{
-		return marketHighProvider != null ? marketHighProvider.apply(itemId) : null;
-	}
-
 	long resolveFocusSellPrice(ActiveFlip flip)
 	{
-		Long panelPrice = displayedSellPriceProvider != null
-			? displayedSellPriceProvider.apply(flip.getItemId()) : null;
+		Long panelPrice = displayedSellPriceProvider.apply(flip.getItemId());
 		if (panelPrice != null && panelPrice > 0)
 		{
 			log.debug("Using panel's displayed sell price for {}: {} gp", flip.getItemName(), panelPrice);
 			return panelPrice;
 		}
-		Long smartPrice = SmartSellPricer.calculateSmartSellPrice(flip, marketHigh(flip.getItemId()));
+		Long smartPrice = SmartSellPricer.calculateSmartSellPrice(flip, marketHighProvider.apply(flip.getItemId()));
 		return smartPrice != null && smartPrice > 0 ? smartPrice : 0;
 	}
 
@@ -1148,23 +1119,17 @@ public class GrandExchangeTracker
 		int apiQuantity = flip.getTotalQuantity();
 		int sellQuantity = resolveSellQuantity(apiQuantity, inventoryFallbackCount);
 
-		int priceOffset = config != null ? config.priceOffset() : 0;
-		FocusedFlip focus = FocusedFlip.forSell(
-			flip.getItemId(),
-			flip.getItemName(),
-			sellPrice,
-			sellQuantity,
-			priceOffset,
-			flip.getAverageBuyPrice()
-		);
-
-		if (onFocusChanged != null)
-		{
-			SwingUtilities.invokeLater(() -> onFocusChanged.accept(focus));
-		}
+		focusSell(flip.getItemId(), flip.getItemName(), sellPrice, sellQuantity, flip.getAverageBuyPrice());
 		log.debug("Auto-focused on active flip for sell: {} @ {} gp (qty: api={}, inv={}, using={})",
 			flip.getItemName(), sellPrice, apiQuantity, inventoryFallbackCount, sellQuantity);
-	return true;
+		return true;
+	}
+
+	private void focusSell(int itemId, String itemName, long sellPrice, int quantity, long buyBasis)
+	{
+		FocusedFlip focus = FocusedFlip.forSell(itemId, itemName, sellPrice, quantity,
+			config != null ? config.priceOffset() : 0, buyBasis);
+		SwingUtilities.invokeLater(() -> onFocusChanged.accept(focus));
 	}
 
 	/**
@@ -1175,23 +1140,13 @@ public class GrandExchangeTracker
 		// Always notify order-submitted (both manual and Auto) so a Flip Finder-sourced buy
 		// is marked. This must run BEFORE the Auto short-circuit below, which otherwise skips
 		// the focus-clear path entirely and never marked Auto-placed buys.
-		if (onOrderSubmitted != null)
-		{
-			onOrderSubmitted.accept(itemId, isBuy);
-		}
+		onOrderSubmitted.accept(itemId, isBuy);
 
 		// The focus-clear itself is Auto's job to manage while Auto is active.
-		if (isAutoRecommendActive())
+		if (!isAutoRecommendActive())
 		{
-			return;
+			onFocusClear.accept(itemId, isBuy);
 		}
-
-		if (onFocusClear == null)
-		{
-			return;
-		}
-
-		onFocusClear.accept(itemId, isBuy);
 	}
 
 	// =====================
@@ -1200,7 +1155,7 @@ public class GrandExchangeTracker
 
 	private OfferSignal toSignal(OfferContext ctx)
 	{
-		return OfferEventMapper.toSignal(
+		return new OfferSignal(
 			ctx.slot, ctx.state, ctx.itemId, ctx.itemName,
 			ctx.totalQuantity, ctx.price, ctx.quantitySold, ctx.spent);
 	}
@@ -1212,7 +1167,7 @@ public class GrandExchangeTracker
 
 	private boolean isAdjustmentPromptsEnabled()
 	{
-		return adjustmentPromptsEnabled != null && adjustmentPromptsEnabled.getAsBoolean();
+		return adjustmentPromptsEnabled.getAsBoolean();
 	}
 
 	private Optional<String> getRsn()
@@ -1226,29 +1181,20 @@ public class GrandExchangeTracker
 
 	private void fireActiveFlipsRefresh()
 	{
-		if (onActiveFlipsRefresh != null)
-		{
-			SwingUtilities.invokeLater(onActiveFlipsRefresh);
-		}
+		SwingUtilities.invokeLater(onActiveFlipsRefresh);
 	}
 
 	private void schedulePanelRefresh()
 	{
-		if (onPanelRefresh != null && oneShotScheduler != null)
-		{
-			oneShotScheduler.accept(TRANSACTION_REFRESH_DELAY_MS, () ->
-				SwingUtilities.invokeLater(onPanelRefresh));
-		}
+		oneShotScheduler.accept(TRANSACTION_REFRESH_DELAY_MS, () ->
+			SwingUtilities.invokeLater(onPanelRefresh));
 	}
 
 	private void firePendingOrdersAndActiveFlipsRefresh()
 	{
-		if (onPendingOrdersUpdate != null && onActiveFlipsRefresh != null)
-		{
-			SwingUtilities.invokeLater(() -> {
-				onPendingOrdersUpdate.accept(null);
-				onActiveFlipsRefresh.run();
-			});
-		}
+		SwingUtilities.invokeLater(() -> {
+			onPendingOrdersUpdate.run();
+			onActiveFlipsRefresh.run();
+		});
 	}
 }

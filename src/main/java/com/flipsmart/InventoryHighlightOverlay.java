@@ -6,7 +6,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.inject.Inject;
-import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.widgets.Widget;
 import net.runelite.api.widgets.WidgetItem;
@@ -15,7 +14,6 @@ import net.runelite.client.ui.overlay.WidgetItemOverlay;
 
 import java.awt.*;
 
-@Slf4j
 public class InventoryHighlightOverlay extends WidgetItemOverlay
 {
 	private static final Color COLOR_GLOW = new Color(255, 185, 50);

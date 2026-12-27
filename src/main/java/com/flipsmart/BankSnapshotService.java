@@ -78,23 +78,9 @@ public class BankSnapshotService
 	 */
 	public void onBankContainerChanged(String rsn)
 	{
-		if (session.isBankSnapshotInProgress())
-		{
-			return;
-		}
-
 		long now = System.currentTimeMillis();
-		if (now - session.getLastBankSnapshotAttempt() < cooldownMs())
-		{
-			return;
-		}
-
-		if (rsn == null)
-		{
-			return;
-		}
-
-		if (!apiClient.isAuthenticated())
+		if (rsn == null || session.isBankSnapshotInProgress()
+			|| now - session.getLastBankSnapshotAttempt() < cooldownMs() || !apiClient.isAuthenticated())
 		{
 			return;
 		}
@@ -117,14 +103,14 @@ public class BankSnapshotService
 		{
 			List<BankItem> items = collectBankItems();
 
-			if (items == null || items.isEmpty())
+			if (items.isEmpty())
 			{
 				session.setBankSnapshotInProgress(false);
 				return;
 			}
 
-			List<BankItemId> inventoryItems = collectInventoryItems();
-			List<BankItemId> gearItems = collectGearItems();
+			List<BankItemId> inventoryItems = collectItemIds(InventoryID.INVENTORY);
+			List<BankItemId> gearItems = collectItemIds(InventoryID.EQUIPMENT);
 			long geOffersValue = calculateGEOffersValue();
 
 			log.debug("Capturing bank snapshot: {} bank items, {} inv items, {} gear items, ge={} for RSN {}",
@@ -193,72 +179,28 @@ public class BankSnapshotService
 	 */
 	private List<BankItem> collectBankItems()
 	{
-		ItemContainer bank = client.getItemContainer(InventoryID.BANK);
-		if (bank == null)
-		{
-			log.debug("Bank container is null - bank may have been closed");
-			return null;
-		}
-
-		Item[] bankItems = bank.getItems();
-		if (bankItems == null || bankItems.length == 0)
-		{
-			log.debug("Bank is empty");
-			return null;
-		}
-
 		List<BankItem> items = new ArrayList<>();
-
-		for (BankItemId item : collectItemIds(bankItems))
+		for (BankItemId item : collectItemIds(InventoryID.BANK))
 		{
 			items.add(new BankItem(item.itemId, item.quantity, itemManager.getItemPrice(item.itemId)));
 		}
-
 		return items;
 	}
 
 	/**
-	 * Collect items from the player's inventory.
-	 * The backend prices these server-side, so no GE price is computed here.
-	 * Coins (item_id 995) are included; backend prices coins as 1 GP each.
-	 */
-	private List<BankItemId> collectInventoryItems()
-	{
-		ItemContainer inventory = client.getItemContainer(InventoryID.INVENTORY);
-		if (inventory == null)
-		{
-			return new ArrayList<>();
-		}
-		return collectItemIds(inventory.getItems());
-	}
-
-	/**
-	 * Collect equipped gear items from the EQUIPMENT container.
-	 * The backend prices these server-side.
-	 */
-	private List<BankItemId> collectGearItems()
-	{
-		ItemContainer equipment = client.getItemContainer(InventoryID.EQUIPMENT);
-		if (equipment == null)
-		{
-			return new ArrayList<>();
-		}
-		return collectItemIds(equipment.getItems());
-	}
-
-	/**
-	 * Every item in the array as a BankItemId record (canonical item_id + quantity,
+	 * Every item in the container (none when it cannot be read) as a BankItemId record (canonical item_id + quantity,
 	 * no client-side price). Noted and worn variants resolve to their base item;
 	 * bank placeholders are skipped, since canonicalize would value them as the real item.
 	 */
-	private List<BankItemId> collectItemIds(Item[] items)
+	private List<BankItemId> collectItemIds(InventoryID container)
 	{
 		List<BankItemId> out = new ArrayList<>();
-		if (items == null)
+		ItemContainer contents = client.getItemContainer(container);
+		if (contents == null)
 		{
 			return out;
 		}
-		for (Item item : items)
+		for (Item item : contents.getItems())
 		{
 			int itemId = item.getId();
 			int quantity = item.getQuantity();
@@ -287,9 +229,9 @@ public class BankSnapshotService
 		{
 			return null;
 		}
-		List<BankItemId> items = collectItemIds(bank.getItems());
-		items.addAll(collectInventoryItems());
-		items.addAll(collectGearItems());
+		List<BankItemId> items = collectItemIds(InventoryID.BANK);
+		items.addAll(collectItemIds(InventoryID.INVENTORY));
+		items.addAll(collectItemIds(InventoryID.EQUIPMENT));
 		Map<Integer, Long> owned = new HashMap<>();
 		for (BankItemId item : items)
 		{

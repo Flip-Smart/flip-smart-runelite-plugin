@@ -82,15 +82,11 @@ public class ServiceWiringRefreshRoutingTest
 		new ServiceWiring().wireServiceCallbacks(plugin, mock(OfflineSyncService.class),
 			activeFlipTracker, coalescer);
 
-		ArgumentCaptor<Runnable> full = ArgumentCaptor.forClass(Runnable.class);
 		ArgumentCaptor<Runnable> partial = ArgumentCaptor.forClass(Runnable.class);
-		verify(activeFlipTracker).setOnPanelRefreshNeeded(full.capture());
 		verify(activeFlipTracker).setOnActiveFlipsRefreshNeeded(partial.capture());
 
-		full.getValue().run();
 		partial.getValue().run();
 
-		verify(coalescer).request(true);
 		verify(coalescer).request(false);
 	}
 

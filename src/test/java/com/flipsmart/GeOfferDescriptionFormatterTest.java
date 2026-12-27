@@ -26,7 +26,7 @@ public class GeOfferDescriptionFormatterTest
 
 		assertTrue("taxable item should show non-zero tax", out.contains("Tax applied: </col>4 gp"));
 		// Breakeven must sit above the buy price to cover tax.
-		long breakeven = GeOfferDescriptionFormatter.calculateBreakevenPrice(ABYSSAL_WHIP_ID, 100);
+		long breakeven = com.flipsmart.util.GeTax.breakevenSellPrice(ABYSSAL_WHIP_ID, 100);
 		assertTrue("taxable breakeven should exceed buy price", breakeven > 100);
 		// Profit = 200 - 100 - 4 = 96 (post-tax).
 		assertTrue("taxable profit is post-tax", out.contains("+96 gp"));
@@ -96,11 +96,11 @@ public class GeOfferDescriptionFormatterTest
 			OLD_SCHOOL_BOND_ID, 8_000_000L, 8_100_000, 1);
 
 		assertEquals("exempt-list item is never taxed",
-			0, GeOfferDescriptionFormatter.calculateTaxPerItem(OLD_SCHOOL_BOND_ID, 8_100_000));
+			0, com.flipsmart.util.GeTax.taxFor(OLD_SCHOOL_BOND_ID, 8_100_000));
 		assertTrue("tax line reads zero for exempt item", out.contains("Tax applied: </col>0 gp"));
 		// Breakeven for an exempt item is simply the buy price (no tax to cover).
 		assertEquals(8_000_000,
-			GeOfferDescriptionFormatter.calculateBreakevenPrice(OLD_SCHOOL_BOND_ID, 8_000_000));
+			com.flipsmart.util.GeTax.breakevenSellPrice(OLD_SCHOOL_BOND_ID, 8_000_000));
 		// Profit is the raw margin: 8,100,000 - 8,000,000 = 100,000 (pre-tax).
 		assertTrue("exempt profit is pre-tax margin", out.contains("+100,000 gp"));
 	}

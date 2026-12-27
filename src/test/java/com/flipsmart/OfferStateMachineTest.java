@@ -188,14 +188,13 @@ public class OfferStateMachineTest
     }
 
     @Test
-    public void partialFillReportsNewlySpent()
+    public void partialFillReportsNewlyFilledQuantity()
     {
         OfferRecord placed = OfferRecord.newOffer(1, 3, 4151, "Abyssal whip", true, 5, 2_000_000, 1000L);
         OfferSignal s = signal(3, 4151, 5, 2_000_000, 2, 4_000_000, GrandExchangeOfferState.BUYING);
         OfferTransition t = OfferStateMachine.decide(placed, s, 1, 2000L);
         assertEquals(OfferTransition.Kind.FILLED_DELTA, t.kind);
         assertEquals(2, t.newlyFilledQuantity);
-        assertEquals(4_000_000L, t.newlySpent);
     }
 
     @Test
@@ -207,7 +206,6 @@ public class OfferStateMachineTest
         OfferTransition t = OfferStateMachine.decide(partial, cancel, 1, 2000L);
         assertEquals(OfferTransition.Kind.CANCELLED, t.kind);
         assertEquals(1, t.newlyFilledQuantity);
-        assertEquals(2_000_000L, t.newlySpent);
         assertEquals(OfferState.CANCELLED_PARTIAL, t.record.getState());
         assertEquals(3, t.record.getFilledQuantity());
     }

@@ -10,7 +10,7 @@ public class ExitSlotTargetTest
 	@Test
 	public void sellTargetStartsPending()
 	{
-		ExitSlotTarget t = ExitSlotTarget.sell(0, 561, "Nature rune", 200);
+		ExitSlotTarget t = new ExitSlotTarget(0, 561, "Nature rune", false, 200);
 		assertFalse(t.isBuy());
 		assertEquals(ExitPhase.PENDING, t.getPhase());
 		assertEquals(200, t.getBuyBasis());
@@ -19,7 +19,7 @@ public class ExitSlotTargetTest
 	@Test
 	public void buyTargetStartsPendingCancel()
 	{
-		ExitSlotTarget t = ExitSlotTarget.forBuy(3, 4151, "Abyssal whip", 1_500_000);
+		ExitSlotTarget t = new ExitSlotTarget(3, 4151, "Abyssal whip", true, 1_500_000);
 		assertTrue(t.isBuy());
 		assertEquals(ExitPhase.PENDING_CANCEL, t.getPhase());
 	}
@@ -27,7 +27,7 @@ public class ExitSlotTargetTest
 	@Test
 	public void phaseIsMutable()
 	{
-		ExitSlotTarget t = ExitSlotTarget.sell(1, 2, "x", 10);
+		ExitSlotTarget t = new ExitSlotTarget(1, 2, "x", false, 10);
 		t.setPhase(ExitPhase.DONE);
 		assertEquals(ExitPhase.DONE, t.getPhase());
 	}

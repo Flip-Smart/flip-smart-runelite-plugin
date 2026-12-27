@@ -26,7 +26,7 @@ public final class GpUtils
 	 */
 	public static long parseDigits(String text)
 	{
-		if (text == null || text.isEmpty())
+		if (text == null)
 		{
 			return 0;
 		}
@@ -96,16 +96,7 @@ public final class GpUtils
 			return OptionalLong.empty();
 		}
 
-		double base;
-		try
-		{
-			base = Double.parseDouble(matcher.group(1));
-		}
-		catch (NumberFormatException e)
-		{
-			return OptionalLong.empty();
-		}
-
+		double base = Double.parseDouble(matcher.group(1));
 		long value = (long) Math.floor(applyMultiplier(base, matcher.group(2)));
 		if (value < 1)
 		{

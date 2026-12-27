@@ -58,11 +58,6 @@ public class V9FlipStateStore
 		return new HashMap<>(byItem);
 	}
 
-	public void clear()
-	{
-		byItem.clear();
-	}
-
 	/** Serialize the current map to JSON (pure; the persistence entry points wrap this). */
 	String serialize(long now)
 	{
@@ -106,7 +101,7 @@ public class V9FlipStateStore
 		}
 		catch (Exception e)
 		{
-			logLoadFailure(e);
+			log.debug("Ignoring unreadable persisted v9 flip state ({})", e.getMessage());
 		}
 	}
 
@@ -135,14 +130,6 @@ public class V9FlipStateStore
 		}
 	}
 
-	private void logLoadFailure(Exception e)
-	{
-		if (log.isDebugEnabled())
-		{
-			log.debug("Ignoring unreadable persisted v9 flip state ({})", e.getMessage());
-		}
-	}
-
 	public void persist(ConfigManager configManager, String rsn)
 	{
 		if (rsn == null || rsn.isEmpty())
@@ -160,10 +147,7 @@ public class V9FlipStateStore
 		}
 		catch (Exception e)
 		{
-			if (log.isDebugEnabled())
-			{
-				log.debug("Failed to persist v9 flip state for {}: {}", rsn, e.getMessage());
-			}
+			log.debug("Failed to persist v9 flip state for {}: {}", rsn, e.getMessage());
 		}
 	}
 

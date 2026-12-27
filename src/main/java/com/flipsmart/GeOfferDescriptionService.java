@@ -266,7 +266,7 @@ public class GeOfferDescriptionService
 
 		String desired = isBuy
 			? buildBuyDescription(itemId)
-			: buildSellDescriptionStatic(itemId, price, qty);
+			: buildSellDescription(itemId, price, qty);
 
 		writeIfNeeded(InterfaceID.GeOffers.DETAILS_DESC, desired, DETAILS_DESC_LEFT_SHIFT_PX);
 		writeIfNeeded(InterfaceID.GeOffers.SETUP_DESC, desired, 0);
@@ -460,7 +460,7 @@ public class GeOfferDescriptionService
 
 	private String buildBuyDescription(int itemId)
 	{
-		Integer dailyVolume = getCachedDailyVolume(itemId);
+		Integer dailyVolume = apiClient.getCachedDailyVolume(itemId);
 		if (dailyVolume == null)
 		{
 			apiClient.getDailyVolumeAsync(itemId).whenComplete((v, ex) ->
@@ -639,21 +639,17 @@ public class GeOfferDescriptionService
 
 	private String buildSellDescription(int itemId)
 	{
-		long sellPrice = Math.max(client.getVarpLongValue(NEWOFFER_PRICE_VARP), 0L);
-		int quantity = Math.max(client.getVarbitValue(VarbitID.GE_NEWOFFER_QUANTITY), 0);
+		return buildSellDescription(itemId, client.getVarpLongValue(NEWOFFER_PRICE_VARP),
+			Math.max(client.getVarbitValue(VarbitID.GE_NEWOFFER_QUANTITY), 0));
+	}
+
+	private String buildSellDescription(int itemId, long listedPrice, int quantity)
+	{
 		Long recordedBuyPrice = BuyPriceLookup.findAverageBuyPriceWithFallback(
 			plugin.getCurrentActiveFlips(), plugin.getCycleBasisForItem(itemId, quantity),
 			plugin.getOfferRecordsForItem(itemId), itemId, plugin.getHeldQuantityForItem(itemId));
-		return GeOfferDescriptionFormatter.formatSellDescription(itemId, recordedBuyPrice, sellPrice, quantity);
-	}
-
-	private String buildSellDescriptionStatic(int itemId, long listedPrice, int totalQuantity)
-	{
-		Long recordedBuyPrice = BuyPriceLookup.findAverageBuyPriceWithFallback(
-			plugin.getCurrentActiveFlips(), plugin.getCycleBasisForItem(itemId, totalQuantity),
-			plugin.getOfferRecordsForItem(itemId), itemId, plugin.getHeldQuantityForItem(itemId));
 		return GeOfferDescriptionFormatter.formatSellDescription(
-			itemId, recordedBuyPrice, Math.max(listedPrice, 0), Math.max(totalQuantity, 0));
+			itemId, recordedBuyPrice, Math.max(listedPrice, 0), Math.max(quantity, 0));
 	}
 
 	private Integer lookupBuyLimit(int itemId)
@@ -661,7 +657,7 @@ public class GeOfferDescriptionService
 		try
 		{
 			ItemStats stats = itemManager.getItemStats(itemId);
-			return (stats != null && stats.getGeLimit() > 0) ? stats.getGeLimit() : null;
+			return stats == null ? null : stats.getGeLimit();
 		}
 		catch (Exception e)
 		{
@@ -672,13 +668,7 @@ public class GeOfferDescriptionService
 	private Long lookupWikiInstaBuy(int itemId)
 	{
 		WikiPrice price = apiClient.getWikiPrice(itemId);
-		return (price != null && price.instaBuy > 0) ? price.instaBuy : null;
-	}
-
-	private Integer getCachedDailyVolume(int itemId)
-	{
-		java.util.concurrent.CompletableFuture<Integer> f = apiClient.peekCachedDailyVolume(itemId);
-		return (f != null && f.isDone()) ? f.getNow(null) : null;
+		return price == null ? null : price.instaBuy;
 	}
 
 	private void hideAndTransparent(int widgetId)

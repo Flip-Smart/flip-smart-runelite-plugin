@@ -168,7 +168,8 @@ public class RecommendationQueueTest
 		q.skipToNextSurfaceable(
 			Collections.singleton(12),
 			FlipRecommendation::getRecommendedSellPrice,
-			100);
+			100,
+			id -> false);
 
 		assertEquals(3, q.getCurrentIndex());
 		assertSame(surfaceable, q.getCurrentRecommendation());
@@ -203,7 +204,8 @@ public class RecommendationQueueTest
 		q.skipToNextSurfaceable(
 			Collections.emptySet(),
 			FlipRecommendation::getRecommendedSellPrice,
-			100); // item 12 profit 50 < 100 → run off the end
+			100,
+			id -> false); // item 12 profit 50 < 100 → run off the end
 
 		assertEquals(2, q.getCurrentIndex());
 		assertTrue(q.cursorBeyondEnd());

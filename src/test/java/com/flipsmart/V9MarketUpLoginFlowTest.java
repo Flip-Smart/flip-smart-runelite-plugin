@@ -7,7 +7,7 @@ import com.flipsmart.trading.OfferStore;
 import com.flipsmart.v9.V9FlipState;
 import com.flipsmart.v9.V9FlipStateStore;
 import com.google.gson.Gson;
-import com.google.gson.JsonObject;
+import com.flipsmart.api.dto.Dtos.ReadjustmentRequest;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Collections;
@@ -89,6 +89,7 @@ public class V9MarketUpLoginFlowTest
 		set("v9FlipStateStore", store);
 		set("geSlotOverlay", slotOverlay);
 		set("flipAssistOverlay", mock(FlipAssistOverlay.class));
+		set("grandExchangeTracker", mock(GrandExchangeTracker.class));
 
 		loginCheck = FlipSmartPlugin.class.getDeclaredMethod("maybeV9MarketUpOnLogin", int.class);
 		loginCheck.setAccessible(true);
@@ -132,7 +133,7 @@ public class V9MarketUpLoginFlowTest
 		resp.setAction("relist");
 		resp.setListingPrice(price);
 		resp.setDisposition("profit");
-		when(apiClient.postReadjustmentAsync(eq(ITEM), any(JsonObject.class)))
+		when(apiClient.postReadjustmentAsync(eq(ITEM), any(ReadjustmentRequest.class)))
 			.thenReturn(CompletableFuture.completedFuture(resp));
 	}
 
@@ -146,12 +147,12 @@ public class V9MarketUpLoginFlowTest
 		tick();
 		tick();
 
-		ArgumentCaptor<JsonObject> body = ArgumentCaptor.forClass(JsonObject.class);
+		ArgumentCaptor<ReadjustmentRequest> body = ArgumentCaptor.forClass(ReadjustmentRequest.class);
 		verify(apiClient, times(1)).postReadjustmentAsync(eq(ITEM), body.capture());
-		assertEquals(1, body.getValue().get("ladder").getAsInt());
-		assertEquals(1_600_000L, body.getValue().get("current_instant_sell").getAsLong());
+		assertEquals(1, body.getValue().ladder);
+		assertEquals(1_600_000L, body.getValue().currentInstantSell.longValue());
 		verify(chat, times(1)).queue(any(QueuedMessage.class));
-		verify(slotOverlay, times(1)).setAdjustmentHighlight(SLOT, 1_580_000L);
+		verify(slotOverlay, times(1)).setAdjustmentHighlight(SLOT);
 		assertEquals(1_580_000L, (long) session.getRecommendedPrice(ITEM));
 		assertEquals(0, store.get(ITEM).getLadderRung());
 		assertEquals(0L, store.get(ITEM).getLadder1ResolvedAtMs());
@@ -166,7 +167,7 @@ public class V9MarketUpLoginFlowTest
 		tick();
 		tick();
 
-		verify(apiClient, never()).postReadjustmentAsync(anyInt(), any(JsonObject.class));
+		verify(apiClient, never()).postReadjustmentAsync(anyInt(), any(ReadjustmentRequest.class));
 		verify(chat, never()).queue(any(QueuedMessage.class));
 	}
 
@@ -182,13 +183,13 @@ public class V9MarketUpLoginFlowTest
 		tick();
 		when(apiClient.getWikiPrice(ITEM)).thenReturn(new WikiPrice(0, 0));
 		tick();
-		verify(apiClient, never()).postReadjustmentAsync(anyInt(), any(JsonObject.class));
+		verify(apiClient, never()).postReadjustmentAsync(anyInt(), any(ReadjustmentRequest.class));
 
 		market(1_600_000);
 		tick();
 		tick();
 
-		verify(apiClient, times(1)).postReadjustmentAsync(eq(ITEM), any(JsonObject.class));
+		verify(apiClient, times(1)).postReadjustmentAsync(eq(ITEM), any(ReadjustmentRequest.class));
 		verify(chat, times(1)).queue(any(QueuedMessage.class));
 	}
 
@@ -201,9 +202,9 @@ public class V9MarketUpLoginFlowTest
 		tick();
 		tick();
 
-		verify(apiClient, times(1)).postReadjustmentAsync(eq(ITEM), any(JsonObject.class));
+		verify(apiClient, times(1)).postReadjustmentAsync(eq(ITEM), any(ReadjustmentRequest.class));
 		verify(chat, never()).queue(any(QueuedMessage.class));
-		verify(slotOverlay, never()).setAdjustmentHighlight(anyInt(), anyLong());
+		verify(slotOverlay, never()).setAdjustmentHighlight(anyInt());
 		assertEquals(0, store.get(ITEM).getLadderRung());
 	}
 
@@ -218,7 +219,7 @@ public class V9MarketUpLoginFlowTest
 		tick();
 		tick();
 
-		verify(apiClient, times(1)).postReadjustmentAsync(eq(ITEM), any(JsonObject.class));
+		verify(apiClient, times(1)).postReadjustmentAsync(eq(ITEM), any(ReadjustmentRequest.class));
 		verify(chat, times(1)).queue(any(QueuedMessage.class));
 		assertEquals(1, store.get(ITEM).getLadderRung());
 	}
@@ -233,6 +234,6 @@ public class V9MarketUpLoginFlowTest
 		tick();
 		tick();
 
-		verify(apiClient, never()).postReadjustmentAsync(anyInt(), any(JsonObject.class));
+		verify(apiClient, never()).postReadjustmentAsync(anyInt(), any(ReadjustmentRequest.class));
 	}
 }

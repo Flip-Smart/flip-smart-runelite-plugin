@@ -61,16 +61,14 @@ public class ManualAdjustmentTracker
 	private final FlipSmartConfig config;
 	private final OfferStore offerStore;
 
-	private static final String MARGIN_GONE_MSG = "Margin gone on %s — consider cancelling";
-
 	private final Map<Integer, OfferAdjustmentState> trackedOffers = new ConcurrentHashMap<>();
 
 	// Callback to show adjustment prompts in FlipAssistOverlay
 	@Setter
-	private volatile ObjIntConsumer<String> onAdjustmentPrompt;
+	private volatile ObjIntConsumer<String> onAdjustmentPrompt = (msg, itemId) -> { };
 
 	@Setter
-	private volatile IntConsumer onPromptCleared;
+	private volatile IntConsumer onPromptCleared = itemId -> { };
 
 	private enum PromptKind { LIST, COLLECT }
 
@@ -78,71 +76,43 @@ public class ManualAdjustmentTracker
 
 	// Callback to set a FocusedFlip for buy adjustments
 	@Setter
-	private volatile BiConsumer<FocusedFlip, String> onFocusFlip;
+	private volatile BiConsumer<FocusedFlip, String> onFocusFlip = (focus, msg) -> { };
 
 	// Callback to highlight a GE slot for adjustment
 	@Setter
-	private volatile BiConsumer<Integer, Long> onHighlightSlot;
+	private volatile BiConsumer<Integer, Long> onHighlightSlot = (slot, price) -> { };
 
 	// Callback to clear a GE slot highlight
 	@Setter
-	private volatile IntConsumer onClearHighlight;
+	private volatile IntConsumer onClearHighlight = slot -> { };
 
 	// Callback to highlight an inventory item for sell adjustments
 	@Setter
-	private volatile IntConsumer onHighlightInventoryItem;
+	private volatile IntConsumer onHighlightInventoryItem = itemId -> { };
 
 	// Callback to clear an inventory item highlight
 	@Setter
-	private volatile IntConsumer onClearInventoryItem;
+	private volatile IntConsumer onClearInventoryItem = itemId -> { };
 
 	// Callback to persist adjusted sell price to session
 	@Setter
-	private volatile BiConsumer<Integer, Long> onSellPriceAdjusted;
+	private volatile BiConsumer<Integer, Long> onSellPriceAdjusted = (itemId, price) -> { };
 
 	@Setter
-	private volatile Supplier<String> rsnSupplier;
+	private volatile Supplier<String> rsnSupplier = () -> null;
 	@Setter
-	private volatile IntPredicate v9OwnsSell;
+	private volatile IntPredicate v9OwnsSell = itemId -> false;
 
 	/**
-	 * Schedule an adjustment timer for a manual buy offer.
+	 * Schedule an adjustment timer for a manual offer.
 	 *
-	 * @param itemId Item ID
-	 * @param itemName Item display name
-	 * @param geSlot GE slot index
-	 * @param offerPrice Price of the buy offer
+	 * @param averageBuyPrice cost basis; a buy's own offer price
 	 */
-	public void scheduleBuyAdjustment(int itemId, String itemName, int geSlot, long offerPrice)
+	public void scheduleAdjustment(int itemId, String itemName, boolean isBuy, int geSlot, long averageBuyPrice)
 	{
-		long delay = AdjustmentTimerUtils.INITIAL_CHECK_DELAY_MS;
-		long deadline = System.currentTimeMillis() + delay;
-		OfferAdjustmentState state = new OfferAdjustmentState(
-			itemId, itemName, true, geSlot, deadline, offerPrice);
-		trackedOffers.put(geSlot, state);
-		log.debug("Manual adjustment timer scheduled for {} (slot {}) in {}m",
-			itemName, geSlot, delay / 60000);
-	}
-
-	/**
-	 * Schedule an adjustment timer for a manual sell offer.
-	 *
-	 * @param itemId Item ID
-	 * @param itemName Item display name
-	 * @param geSlot GE slot index
-	 * @param offerPrice Price of the sell offer
-	 * @param averageBuyPrice Average buy price (cost basis)
-	 */
-	public void scheduleSellAdjustment(int itemId, String itemName, int geSlot,
-		long offerPrice, long averageBuyPrice)
-	{
-		long delay = AdjustmentTimerUtils.INITIAL_CHECK_DELAY_MS;
-		long deadline = System.currentTimeMillis() + delay;
-		OfferAdjustmentState state = new OfferAdjustmentState(
-			itemId, itemName, false, geSlot, deadline, averageBuyPrice);
-		trackedOffers.put(geSlot, state);
-		log.debug("Manual sell adjustment timer scheduled for {} (slot {}) in {}m",
-			itemName, geSlot, delay / 60000);
+		trackedOffers.put(geSlot, new OfferAdjustmentState(itemId, itemName, isBuy, geSlot,
+			System.currentTimeMillis() + AdjustmentTimerUtils.INITIAL_CHECK_DELAY_MS, averageBuyPrice));
+		log.debug("Manual adjustment timer scheduled for {} (slot {}, buy={})", itemName, geSlot, isBuy);
 	}
 
 	/**
@@ -176,14 +146,10 @@ public class ManualAdjustmentTracker
 
 	private void clearHighlights(OfferAdjustmentState state)
 	{
-		IntConsumer cb = onClearHighlight;
-		if (cb != null)
-		{
-			cb.accept(state.geSlot);
-		}
+		onClearHighlight.accept(state.geSlot);
 		if (!state.isBuy)
 		{
-			notifyClearInventoryHighlight(state.itemId);
+			onClearInventoryItem.accept(state.itemId);
 		}
 	}
 
@@ -192,18 +158,7 @@ public class ManualAdjustmentTracker
 	 */
 	public void clearAll()
 	{
-		for (Map.Entry<Integer, OfferAdjustmentState> entry : trackedOffers.entrySet())
-		{
-			IntConsumer cb = onClearHighlight;
-			if (cb != null)
-			{
-				cb.accept(entry.getKey());
-			}
-			if (!entry.getValue().isBuy)
-			{
-				notifyClearInventoryHighlight(entry.getValue().itemId);
-			}
-		}
+		trackedOffers.values().forEach(this::clearHighlights);
 		trackedOffers.clear();
 	}
 
@@ -249,14 +204,14 @@ public class ManualAdjustmentTracker
 	private void processExpiredTimer(OfferAdjustmentState state, OfferRecord offer)
 	{
 		// V9 owns this item's sell once it is tracking the flip; keep the legacy path off it.
-		if (!state.isBuy && v9OwnsSell != null && v9OwnsSell.test(state.itemId))
+		if (!state.isBuy && v9OwnsSell.test(state.itemId))
 		{
 			return;
 		}
 		long minutesSinceOffer = (System.currentTimeMillis() - offer.getEffectiveLastActivityAtMillis()) / 60000;
 		String timeframe = config.flipTimeframe().getApiValue();
 		String style = config.flipStyle().getApiValue();
-		String rsn = rsnSupplier != null ? rsnSupplier.get() : null;
+		String rsn = rsnSupplier.get();
 		int filledAtRequest = offer.getFilledQuantity();
 
 		apiClient.getFlipAdjustmentAsync(FlipAdjustmentRequest.builder()
@@ -337,19 +292,15 @@ public class ManualAdjustmentTracker
 		if (response.getRecommendedPrice() != null)
 		{
 			// Overnight exit that already bought items: surface the sell price to list at.
-			notifyHighlight(state.geSlot, response.getRecommendedPrice());
-			notifyInventoryHighlight(state.itemId);
-			BiConsumer<Integer, Long> cb = onSellPriceAdjusted;
-			if (cb != null)
-			{
-				cb.accept(state.itemId, response.getRecommendedPrice());
-			}
+			onHighlightSlot.accept(state.geSlot, response.getRecommendedPrice());
+			onHighlightInventoryItem.accept(state.itemId);
+			onSellPriceAdjusted.accept(state.itemId, response.getRecommendedPrice());
 		}
 		else
 		{
 			// Keep the cancel nudge on the existing trade; manual mode never pushes a
 			// replacement buy — the player picks the next item themselves.
-			notifyMarginGone(state);
+			notifyPrompt(String.format("Margin gone on %s — consider cancelling", state.itemName), state.itemId);
 		}
 	}
 
@@ -361,7 +312,7 @@ public class ManualAdjustmentTracker
 	{
 		notifyPrompt(String.format("Bought %s — list it to sell", itemName), itemId);
 		shownPrompts.put(itemId, PromptKind.LIST);
-		notifyInventoryHighlight(itemId);
+		onHighlightInventoryItem.accept(itemId);
 	}
 
 	/** Manual-mode nudge to collect the proceeds of a just-completed sell. */
@@ -385,14 +336,9 @@ public class ManualAdjustmentTracker
 
 	private void clearPrompt(int itemId, PromptKind kind)
 	{
-		if (!shownPrompts.remove(itemId, kind))
+		if (shownPrompts.remove(itemId, kind))
 		{
-			return;
-		}
-		IntConsumer cb = onPromptCleared;
-		if (cb != null)
-		{
-			cb.accept(itemId);
+			onPromptCleared.accept(itemId);
 		}
 	}
 
@@ -413,11 +359,9 @@ public class ManualAdjustmentTracker
 				continue;
 			}
 			long age = now - offer.getEffectiveLastActivityAtMillis();
-			long deadline = age >= AdjustmentTimerUtils.INITIAL_CHECK_DELAY_MS
-				? now - 1
-				: now + (AdjustmentTimerUtils.INITIAL_CHECK_DELAY_MS - age);
 			trackedOffers.put(slot, new OfferAdjustmentState(
-				offer.getItemId(), offer.getItemName(), offer.isBuy(), slot, deadline, offer.getPrice()));
+				offer.getItemId(), offer.getItemName(), offer.isBuy(), slot,
+				AutoRecommendService.loginCheckDeadlineMs(age, now), offer.getPrice()));
 			log.debug("Manual adjustment timer ensured for {} (slot {}, age {}m)",
 				offer.getItemName(), slot, age / 60000);
 		}
@@ -433,24 +377,20 @@ public class ManualAdjustmentTracker
 
 		log.debug("Manual adjustment: {}", msg);
 
-		BiConsumer<FocusedFlip, String> focusCallback = onFocusFlip;
-		if (focusCallback != null)
+		long sellPrice = response.getBreakevenPrice() + 1;
+		if (response.getCurrentMargin() != null && response.getCurrentMargin() > 0)
 		{
-			long sellPrice = response.getBreakevenPrice() + 1;
-			if (response.getCurrentMargin() != null && response.getCurrentMargin() > 0)
-			{
-				sellPrice = response.getRecommendedPrice() + response.getCurrentMargin();
-			}
-			FocusedFlip focus = FocusedFlip.forBuy(
-				state.itemId, state.itemName,
-				response.getRecommendedPrice(),
-				offer.getTotalQuantity(),
-				sellPrice,
-				config.priceOffset());
-			focusCallback.accept(focus, msg);
+			sellPrice = response.getRecommendedPrice() + response.getCurrentMargin();
 		}
+		FocusedFlip focus = FocusedFlip.forBuy(
+			state.itemId, state.itemName,
+			response.getRecommendedPrice(),
+			offer.getTotalQuantity(),
+			sellPrice,
+			config.priceOffset());
+		onFocusFlip.accept(focus, msg);
 
-		notifyHighlight(state.geSlot, response.getRecommendedPrice());
+		onHighlightSlot.accept(state.geSlot, response.getRecommendedPrice());
 	}
 
 	private void handleSellAdjustment(OfferAdjustmentState state, OfferRecord offer,
@@ -463,56 +403,14 @@ public class ManualAdjustmentTracker
 
 		log.debug("Manual adjustment: {}", msg);
 		notifyPrompt(msg, state.itemId);
-		notifyHighlight(state.geSlot, response.getRecommendedPrice());
-		notifyInventoryHighlight(state.itemId);
-
-		BiConsumer<Integer, Long> cb = onSellPriceAdjusted;
-		if (cb != null)
-		{
-			cb.accept(state.itemId, response.getRecommendedPrice());
-		}
+		onHighlightSlot.accept(state.geSlot, response.getRecommendedPrice());
+		onHighlightInventoryItem.accept(state.itemId);
+		onSellPriceAdjusted.accept(state.itemId, response.getRecommendedPrice());
 	}
 
 	private void notifyPrompt(String msg, int itemId)
 	{
 		shownPrompts.remove(itemId);
-		ObjIntConsumer<String> cb = onAdjustmentPrompt;
-		if (cb != null)
-		{
-			cb.accept(msg, itemId);
-		}
+		onAdjustmentPrompt.accept(msg, itemId);
 	}
-
-	private void notifyHighlight(int geSlot, long price)
-	{
-		BiConsumer<Integer, Long> cb = onHighlightSlot;
-		if (cb != null)
-		{
-			cb.accept(geSlot, price);
-		}
-	}
-
-	private void notifyInventoryHighlight(int itemId)
-	{
-		IntConsumer cb = onHighlightInventoryItem;
-		if (cb != null)
-		{
-			cb.accept(itemId);
-		}
-	}
-
-	private void notifyClearInventoryHighlight(int itemId)
-	{
-		IntConsumer cb = onClearInventoryItem;
-		if (cb != null)
-		{
-			cb.accept(itemId);
-		}
-	}
-
-	private void notifyMarginGone(OfferAdjustmentState state)
-	{
-		notifyPrompt(String.format(MARGIN_GONE_MSG, state.itemName), state.itemId);
-	}
-
 }

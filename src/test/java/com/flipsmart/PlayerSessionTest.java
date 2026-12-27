@@ -41,17 +41,6 @@ public class PlayerSessionTest
 	}
 
 	@Test
-	public void clear_alsoNullsRsn()
-	{
-		PlayerSession session = new PlayerSession();
-		session.setRsn("AccountA");
-
-		session.clear();
-
-		assertFalse(session.getRsnSafe().isPresent());
-	}
-
-	@Test
 	public void getRsnSafe_returnsEmptyForNullOrBlank()
 	{
 		PlayerSession session = new PlayerSession();

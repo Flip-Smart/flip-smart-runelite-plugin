@@ -20,9 +20,8 @@ public class ApiClientNamingTest
 	public void readsSnakeCaseResponses()
 	{
 		ActiveFlipsResponse parsed = client.parse(
-			"{\"total_invested\":5,\"active_flips\":[{\"item_id\":7}]}", ActiveFlipsResponse.class);
+			"{\"active_flips\":[{\"item_id\":7}]}", ActiveFlipsResponse.class);
 
-		assertEquals(5L, parsed.getTotalInvested());
 		assertEquals(7, parsed.getActiveFlips().get(0).getItemId());
 	}
 

@@ -12,20 +12,11 @@ public class FlipRecommendation
 	@SerializedName("item_name")
 	private String itemName;
 
-	private boolean members;
-
 	@SerializedName("buy_limit")
 	private Integer buyLimit;
 
 	@SerializedName("has_buy_limit")
 	private Boolean hasBuyLimit;
-
-	// Instant prices (reference only)
-	@SerializedName("instant_buy_price")
-	private long instantBuyPrice;
-
-	@SerializedName("instant_sell_price")
-	private long instantSellPrice;
 
 	// Recommended prices (for GE offers)
 	@SerializedName("recommended_buy_price")
@@ -39,20 +30,11 @@ public class FlipRecommendation
 
 	private long margin;
 
-	@SerializedName("roi_percent")
-	private double roiPercent;
-
-	@SerializedName("ge_tax")
-	private long geTax;
-
 	@SerializedName("volume_per_hour")
 	private double volumePerHour;
 
 	@SerializedName("daily_volume")
 	private int dailyVolume;
-
-	@SerializedName("breakeven_sell_price")
-	private long breakevenSellPrice;
 
 	@SerializedName("risk_score")
 	private double riskScore;
@@ -62,9 +44,6 @@ public class FlipRecommendation
 
 	@SerializedName("potential_profit")
 	private long potentialProfit;
-
-	@SerializedName("total_cost")
-	private long totalCost;
 
 	@SerializedName("is_proven")
 	private boolean proven;

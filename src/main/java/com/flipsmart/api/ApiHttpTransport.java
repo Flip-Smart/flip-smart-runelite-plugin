@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import lombok.AccessLevel;
+import java.util.function.IntFunction;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
@@ -45,7 +46,6 @@ public class ApiHttpTransport
 	private static final String PRODUCTION_API_URL = "https://api.flipsm.art";
 	private static final String ACCESS_TOKEN_KEY = "access_token";
 	private static final String REFRESH_TOKEN_KEY = "refresh_token";
-	private static final String JSON_KEY_STATUS = "status";
 	private static final String DEVICE_INFO = "RuneLite Plugin";
 	private static final String HEADER_AUTHORIZATION = "Authorization";
 	static final String HEADER_ECONOMY = "X-Economy";
@@ -273,10 +273,7 @@ public class ApiHttpTransport
 					}
 
 					backoffGate.recordSuccess();
-					okhttp3.ResponseBody responseBody = response.body();
-					String jsonData = responseBody != null ? responseBody.string() : "";
-					T result = responseHandler.apply(jsonData);
-					future.complete(result);
+					future.complete(responseHandler.apply(readBody(response)));
 				}
 				catch (Exception e)
 				{
@@ -382,120 +379,106 @@ public class ApiHttpTransport
 	 */
 	public CompletableFuture<AuthResult> loginAsync(String email, String password)
 	{
-		CompletableFuture<AuthResult> future = new CompletableFuture<>();
-
-		AuthResult validationError = validateLoginCredentials(email, password);
-		if (validationError != null)
+		// Request refresh token for persistent plugin login
+		return submitCredentials("/auth/login?include_refresh=true&device_info=" + DEVICE_INFO, email, password, 1, code ->
 		{
-			future.complete(validationError);
-			return future;
+			switch (code)
+			{
+				case 401:
+					return "Incorrect email or password";
+				case 404:
+					return "Account not found. Please sign up first.";
+				default:
+					return "Login failed (error " + code + ")";
+			}
+		}, tokenResponse ->
+		{
+			processTokenResponse(tokenResponse);
+			return "Login successful!";
+		});
+	}
+
+	/** Shared by login and signup: {@code onStatus} words a refusal, {@code onSuccess} stores the tokens and words the welcome. */
+	private CompletableFuture<AuthResult> submitCredentials(String path, String email, String password,
+		int minPasswordLength, IntFunction<String> onStatus, Function<JsonObject, String> onSuccess)
+	{
+		String invalid = null;
+		if (email == null || email.isEmpty())
+		{
+			invalid = "Please enter your email address";
+		}
+		else if (password == null || password.isEmpty())
+		{
+			invalid = "Please enter your password";
+		}
+		else if (password.length() < minPasswordLength)
+		{
+			invalid = "Password must be at least " + minPasswordLength + " characters";
+		}
+		if (invalid != null)
+		{
+			return CompletableFuture.completedFuture(new AuthResult(false, invalid));
 		}
 
-		Request request = buildLoginRequest(email, password);
+		JsonObject body = new JsonObject();
+		body.addProperty("email", email);
+		body.addProperty("password", password);
+		return send(jsonPost(path, body.toString()),
+			code -> new AuthResult(false, onStatus.apply(code)),
+			tokenResponse -> new AuthResult(true, onSuccess.apply(tokenResponse)),
+			error ->
+			{
+				log.error("Failed to authenticate with API: {}", error);
+				return new AuthResult(false, error);
+			});
+	}
 
+	private Request jsonPost(String path, String body)
+	{
+		return new Request.Builder().url(getApiUrl() + path).post(RequestBody.create(JSON, body)).build();
+	}
+
+	/**
+	 * Send a request that carries no bearer token, outside the backoff gate and the 401 retry.
+	 * The future always completes: {@code onStatus} handles a non-2xx code, {@code onFailure} a
+	 * dropped connection or a response {@code onBody} could not process.
+	 */
+	private <T> CompletableFuture<T> send(Request request, IntFunction<T> onStatus,
+		Function<JsonObject, T> onBody, Function<String, T> onFailure)
+	{
+		CompletableFuture<T> future = new CompletableFuture<>();
 		httpClient.newCall(request).enqueue(new Callback()
 		{
 			@Override
 			public void onFailure(Call call, IOException e)
 			{
-				log.error("Failed to authenticate with API: {}", e.getMessage());
-				future.complete(new AuthResult(false, "Connection error: " + e.getMessage()));
+				log.debug("{} failed: {}", request.url().encodedPath(), e.getMessage());
+				future.complete(onFailure.apply("Connection error: " + e.getMessage()));
 			}
 
 			@Override
-			public void onResponse(Call call, Response response) throws IOException
+			public void onResponse(Call call, Response response)
 			{
-				future.complete(handleLoginResponse(response));
+				try (response)
+				{
+					future.complete(response.isSuccessful()
+						? onBody.apply(gson.fromJson(readBody(response), JsonObject.class))
+						: onStatus.apply(response.code()));
+				}
+				catch (Exception e)
+				{
+					log.error("Error processing {} response: {}", request.url().encodedPath(), e.getMessage());
+					future.complete(onFailure.apply("Error processing response"));
+				}
 			}
 		});
-
 		return future;
 	}
 
-	/**
-	 * Validate login credentials and return error if invalid
-	 */
-	private AuthResult validateLoginCredentials(String email, String password)
+	private static String readBody(Response response) throws IOException
 	{
-		if (email == null || email.isEmpty())
-		{
-			return new AuthResult(false, "Please enter your email address");
-		}
-		if (password == null || password.isEmpty())
-		{
-			return new AuthResult(false, "Please enter your password");
-		}
-		return null;
-	}
-
-	/**
-	 * Build the login HTTP request (includes refresh token request for persistent login)
-	 */
-	private Request buildLoginRequest(String email, String password)
-	{
-		// Request refresh token for persistent plugin login
-		String url = String.format("%s/auth/login?include_refresh=true&device_info=%s",
-			getApiUrl(), DEVICE_INFO);
-
-		JsonObject jsonBody = new JsonObject();
-		jsonBody.addProperty("email", email);
-		jsonBody.addProperty("password", password);
-		RequestBody body = RequestBody.create(JSON, jsonBody.toString());
-
-		return new Request.Builder()
-			.url(url)
-			.post(body)
-			.build();
-	}
-
-	/**
-	 * Handle login response and return appropriate AuthResult
-	 */
-	private AuthResult handleLoginResponse(Response response)
-	{
-		try (response)
-		{
-			if (!response.isSuccessful())
-			{
-				return handleLoginError(response.code());
-			}
-
-			processSuccessfulLogin(response);
-			log.debug("Successfully authenticated with API (premium: {})", isPremium());
-			return new AuthResult(true, "Login successful!");
-		}
-		catch (Exception e)
-		{
-			log.error("Error processing login response: {}", e.getMessage());
-			return new AuthResult(false, "Error processing response");
-		}
-	}
-
-	/**
-	 * Map login error codes to user-friendly messages
-	 */
-	private AuthResult handleLoginError(int code)
-	{
-		switch (code)
-		{
-			case 401:
-				return new AuthResult(false, "Incorrect email or password");
-			case 404:
-				return new AuthResult(false, "Account not found. Please sign up first.");
-			default:
-				return new AuthResult(false, "Login failed (error " + code + ")");
-		}
-	}
-
-	/**
-	 * Process successful login response and store tokens
-	 */
-	private void processSuccessfulLogin(Response response) throws IOException
-	{
-		okhttp3.ResponseBody responseBody = response.body();
-		String jsonData = responseBody != null ? responseBody.string() : "";
-		JsonObject tokenResponse = gson.fromJson(jsonData, JsonObject.class);
-		processTokenResponse(tokenResponse);
+		okhttp3.ResponseBody body = response.body();
+		return body != null ? body.string() : "";
 	}
 
 	/**
@@ -509,8 +492,7 @@ public class ApiHttpTransport
 		String newRefreshToken = null;
 		synchronized (authLock)
 		{
-			jwtToken = tokenResponse.get(ACCESS_TOKEN_KEY).getAsString();
-			tokenExpiry = System.currentTimeMillis() + (6 * 24 * 60 * 60 * 1000L);
+			setAuthToken(tokenResponse.get(ACCESS_TOKEN_KEY).getAsString());
 
 			// Store refresh token if provided (for persistent login / token rotation)
 			if (tokenResponse.has(REFRESH_TOKEN_KEY) && !tokenResponse.get(REFRESH_TOKEN_KEY).isJsonNull())
@@ -570,79 +552,29 @@ public class ApiHttpTransport
 	 */
 	public CompletableFuture<Boolean> refreshAccessTokenAsync()
 	{
-		CompletableFuture<Boolean> future = new CompletableFuture<>();
-
-		String currentRefreshToken;
-		synchronized (authLock)
-		{
-			currentRefreshToken = refreshToken;
-		}
-
+		String currentRefreshToken = getRefreshToken();
 		if (currentRefreshToken == null || currentRefreshToken.isEmpty())
 		{
-			future.complete(false);
-			return future;
+			return CompletableFuture.completedFuture(false);
 		}
 
-		String url = String.format("%s/auth/refresh?device_info=%s", getApiUrl(), DEVICE_INFO);
-
-		JsonObject jsonBody = new JsonObject();
-		jsonBody.addProperty(REFRESH_TOKEN_KEY, currentRefreshToken);
-		RequestBody body = RequestBody.create(JSON, jsonBody.toString());
-
-		Request request = new Request.Builder()
-			.url(url)
-			.post(body)
-			.build();
-
-		httpClient.newCall(request).enqueue(new Callback()
+		JsonObject body = new JsonObject();
+		body.addProperty(REFRESH_TOKEN_KEY, currentRefreshToken);
+		return send(jsonPost("/auth/refresh?device_info=" + DEVICE_INFO, body.toString()), code ->
 		{
-			@Override
-			public void onFailure(Call call, IOException e)
+			log.debug("Refresh token rejected (status {})", code);
+			// Only clear the refresh token on 401 (explicitly rejected).
+			// Server errors (5xx) are transient — the token may still be valid.
+			if (code == 401)
 			{
-				log.debug("Refresh token exchange failed: {}", e.getMessage());
-				future.complete(false);
+				setRefreshToken(null);
 			}
-
-			@Override
-			public void onResponse(Call call, Response response) throws IOException
-			{
-				try (response)
-				{
-					if (!response.isSuccessful())
-					{
-						log.debug("Refresh token rejected (status {})", response.code());
-						// Only clear the refresh token on 401 (explicitly rejected).
-						// Server errors (5xx) are transient — the token may still be valid.
-						if (response.code() == 401)
-						{
-							synchronized (authLock)
-							{
-								refreshToken = null;
-							}
-						}
-						future.complete(false);
-						return;
-					}
-
-					okhttp3.ResponseBody responseBody = response.body();
-					String jsonData = responseBody != null ? responseBody.string() : "";
-					JsonObject tokenResponse = gson.fromJson(jsonData, JsonObject.class);
-
-					processTokenResponse(tokenResponse);
-
-					log.debug("Successfully refreshed access token (premium: {})", isPremium());
-					future.complete(true);
-				}
-				catch (Exception e)
-				{
-					log.error("Error processing refresh response: {}", e.getMessage());
-					future.complete(false);
-				}
-			}
-		});
-
-		return future;
+			return false;
+		}, tokenResponse ->
+		{
+			processTokenResponse(tokenResponse);
+			return true;
+		}, error -> false);
 	}
 
 	/**
@@ -675,90 +607,13 @@ public class ApiHttpTransport
 	 */
 	public CompletableFuture<AuthResult> signupAsync(String email, String password)
 	{
-		CompletableFuture<AuthResult> future = new CompletableFuture<>();
-
-		String apiUrl = getApiUrl();
-
-		if (email == null || email.isEmpty())
-		{
-			future.complete(new AuthResult(false, "Please enter your email address"));
-			return future;
-		}
-
-		if (password == null || password.isEmpty())
-		{
-			future.complete(new AuthResult(false, "Please enter your password"));
-			return future;
-		}
-
-		if (password.length() < 6)
-		{
-			future.complete(new AuthResult(false, "Password must be at least 6 characters"));
-			return future;
-		}
-
-		String url = String.format("%s/auth/signup", apiUrl);
-
-		// Create JSON body with email and password
-		JsonObject jsonBody = new JsonObject();
-		jsonBody.addProperty("email", email);
-		jsonBody.addProperty("password", password);
-		RequestBody body = RequestBody.create(JSON, jsonBody.toString());
-
-		Request request = new Request.Builder()
-			.url(url)
-			.post(body)
-			.build();
-
-		httpClient.newCall(request).enqueue(new Callback()
-		{
-			@Override
-			public void onFailure(Call call, IOException e)
+		return submitCredentials("/auth/signup", email, password, 6,
+			code -> code == 400 ? "Email already registered. Please login instead." : "Sign up failed (error " + code + ")",
+			tokenResponse ->
 			{
-				log.error("Failed to sign up with API: {}", e.getMessage());
-				future.complete(new AuthResult(false, "Connection error: " + e.getMessage()));
-			}
-
-			@Override
-			public void onResponse(Call call, Response response) throws IOException
-			{
-				try (response)
-				{
-					if (!response.isSuccessful())
-					{
-						if (response.code() == 400)
-						{
-							future.complete(new AuthResult(false, "Email already registered. Please login instead."));
-						}
-						else
-						{
-							future.complete(new AuthResult(false, "Sign up failed (error " + response.code() + ")"));
-						}
-						return;
-					}
-
-					okhttp3.ResponseBody responseBody = response.body();
-					String jsonData = responseBody != null ? responseBody.string() : "";
-					JsonObject tokenResponse = gson.fromJson(jsonData, JsonObject.class);
-
-					synchronized (authLock)
-					{
-						jwtToken = tokenResponse.get(ACCESS_TOKEN_KEY).getAsString();
-						tokenExpiry = System.currentTimeMillis() + (6 * 24 * 60 * 60 * 1000L);
-					}
-
-					log.debug("Successfully signed up and authenticated with API");
-					future.complete(new AuthResult(true, "Account created successfully!"));
-				}
-				catch (Exception e)
-				{
-					log.error("Error processing signup response: {}", e.getMessage());
-					future.complete(new AuthResult(false, "Error processing response"));
-				}
-			}
-		});
-
-		return future;
+				setAuthToken(tokenResponse.get(ACCESS_TOKEN_KEY).getAsString());
+				return "Account created successfully!";
+			});
 	}
 
 	/**
@@ -933,59 +788,23 @@ public class ApiHttpTransport
 	 */
 	public CompletableFuture<DeviceAuthResponse> startDeviceAuthAsync()
 	{
-		CompletableFuture<DeviceAuthResponse> future = new CompletableFuture<>();
-
-		String apiUrl = getApiUrl();
-		String url = String.format("%s/auth/device/start", apiUrl);
-
-		Request request = new Request.Builder()
-			.url(url)
-			.post(RequestBody.create(JSON, ""))
-			.build();
-
-		httpClient.newCall(request).enqueue(new Callback()
+		return send(jsonPost("/auth/device/start", ""), code ->
 		{
-			@Override
-			public void onFailure(Call call, IOException e)
-			{
-				log.error("Failed to start device auth: {}", e.getMessage());
-				future.complete(null);
-			}
-
-			@Override
-			public void onResponse(Call call, Response response) throws IOException
-			{
-				try (response)
-				{
-					if (!response.isSuccessful())
-					{
-						log.error("Device auth start failed: {}", response.code());
-						future.complete(null);
-						return;
-					}
-
-					okhttp3.ResponseBody responseBody = response.body();
-					String jsonData = responseBody != null ? responseBody.string() : "";
-					JsonObject json = gson.fromJson(jsonData, JsonObject.class);
-
-					DeviceAuthResponse authResponse = new DeviceAuthResponse();
-					authResponse.setDeviceCode(json.get("device_code").getAsString());
-					authResponse.setVerificationUrl(json.get("verification_url").getAsString());
-					authResponse.setExpiresIn(json.get("expires_in").getAsInt());
-					authResponse.setPollInterval(json.get("poll_interval").getAsInt());
-
-					log.debug("Device auth started, verification URL: {}", authResponse.getVerificationUrl());
-					future.complete(authResponse);
-				}
-				catch (Exception e)
-				{
-					log.error("Error parsing device auth response: {}", e.getMessage());
-					future.complete(null);
-				}
-			}
+			log.error("Device auth start failed: {}", code);
+			return null;
+		}, json ->
+		{
+			DeviceAuthResponse authResponse = new DeviceAuthResponse();
+			authResponse.setDeviceCode(json.get("device_code").getAsString());
+			authResponse.setVerificationUrl(json.get("verification_url").getAsString());
+			authResponse.setExpiresIn(json.get("expires_in").getAsInt());
+			authResponse.setPollInterval(json.get("poll_interval").getAsInt());
+			return authResponse;
+		}, error ->
+		{
+			log.error("Failed to start device auth: {}", error);
+			return null;
 		});
-
-		return future;
 	}
 
 	/**
@@ -996,77 +815,36 @@ public class ApiHttpTransport
 	 */
 	public CompletableFuture<DeviceStatusResponse> pollDeviceStatusAsync(String deviceCode)
 	{
-		CompletableFuture<DeviceStatusResponse> future = new CompletableFuture<>();
-
-		String apiUrl = getApiUrl();
-		String url = String.format("%s/auth/device/status?code=%s", apiUrl, deviceCode);
-
-		Request request = new Request.Builder()
-			.url(url)
-			.get()
-			.build();
-
-		httpClient.newCall(request).enqueue(new Callback()
+		Request request = new Request.Builder().url(getApiUrl() + "/auth/device/status?code=" + deviceCode).get().build();
+		return send(request, code ->
 		{
-			@Override
-			public void onFailure(Call call, IOException e)
+			if (code != 404)
 			{
-				log.debug("Device status poll failed: {}", e.getMessage());
-				future.complete(null);
+				log.debug("Device status poll error: {}", code);
+				return null;
 			}
-
-			@Override
-			public void onResponse(Call call, Response response) throws IOException
+			// Device code not found - treat as expired
+			DeviceStatusResponse expired = new DeviceStatusResponse();
+			expired.setStatus("expired");
+			return expired;
+		}, json ->
+		{
+			DeviceStatusResponse statusResponse = new DeviceStatusResponse();
+			statusResponse.setStatus(json.get("status").getAsString());
+			if ("authorized".equals(statusResponse.getStatus()) && json.has(ACCESS_TOKEN_KEY))
 			{
-				try (response)
+				statusResponse.setAccessToken(json.get(ACCESS_TOKEN_KEY).getAsString());
+				if (json.has(REFRESH_TOKEN_KEY))
 				{
-					if (response.code() == 404)
-					{
-						// Device code not found - treat as expired
-						DeviceStatusResponse statusResponse = new DeviceStatusResponse();
-						statusResponse.setStatus("expired");
-						future.complete(statusResponse);
-						return;
-					}
-
-					if (!response.isSuccessful())
-					{
-						log.debug("Device status poll error: {}", response.code());
-						future.complete(null);
-						return;
-					}
-
-					okhttp3.ResponseBody responseBody = response.body();
-					String jsonData = responseBody != null ? responseBody.string() : "";
-					JsonObject json = gson.fromJson(jsonData, JsonObject.class);
-
-					DeviceStatusResponse statusResponse = new DeviceStatusResponse();
-					statusResponse.setStatus(json.get(JSON_KEY_STATUS).getAsString());
-
-					if ("authorized".equals(statusResponse.getStatus()) && json.has(ACCESS_TOKEN_KEY))
-					{
-						statusResponse.setAccessToken(json.get(ACCESS_TOKEN_KEY).getAsString());
-						if (json.has("refresh_token"))
-						{
-							statusResponse.setRefreshToken(json.get("refresh_token").getAsString());
-						}
-					}
-
-					future.complete(statusResponse);
-				}
-				catch (Exception e)
-				{
-					log.error("Error parsing device status response: {}", e.getMessage());
-					future.complete(null);
+					statusResponse.setRefreshToken(json.get(REFRESH_TOKEN_KEY).getAsString());
 				}
 			}
-		});
-
-		return future;
+			return statusResponse;
+		}, error -> null);
 	}
 
 	/**
-	 * Set the JWT token directly (used when receiving token from device auth flow)
+	 * Set the JWT token directly
 	 * @param token The JWT access token
 	 */
 	public void setAuthToken(String token)
@@ -1077,7 +855,6 @@ public class ApiHttpTransport
 			// JWT tokens from this API expire in 7 days, but we'll check earlier
 			this.tokenExpiry = System.currentTimeMillis() + (6 * 24 * 60 * 60 * 1000L);
 		}
-		log.debug("Successfully authenticated via Discord");
 	}
 
 	/**

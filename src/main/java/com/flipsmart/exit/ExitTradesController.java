@@ -88,9 +88,7 @@ public final class ExitTradesController
 				continue;
 			}
 			long basis = buyBasisSupplier.applyAsLong(r.getItemId());
-			targets.add(r.isBuy()
-				? ExitSlotTarget.forBuy(slot, r.getItemId(), r.getItemName(), basis)
-				: ExitSlotTarget.sell(slot, r.getItemId(), r.getItemName(), basis));
+			targets.add(new ExitSlotTarget(slot, r.getItemId(), r.getItemName(), r.isBuy(), basis));
 		}
 		int slotTargets = targets.size();
 		seedHeldInventory();
@@ -123,7 +121,7 @@ public final class ExitTradesController
 				continue; // collected set is stale — nothing actually in inventory
 			}
 			long basis = buyBasisSupplier.applyAsLong(itemId);
-			ExitSlotTarget target = ExitSlotTarget.sell(NO_SLOT, itemId, itemNameSupplier.apply(itemId), basis);
+			ExitSlotTarget target = new ExitSlotTarget(NO_SLOT, itemId, itemNameSupplier.apply(itemId), false, basis);
 			target.setPhase(ExitPhase.CANCELLED_HOLDING);
 			target.setHeldQuantity(held);
 			targets.add(target);
@@ -202,89 +200,62 @@ public final class ExitTradesController
 			{
 				continue;
 			}
-			// A finished sell (re-listed at the exit price, or sold on its own) closes a sell target.
-			if (t.getPhase() == ExitPhase.PENDING && !t.isBuy() && isFreshSell(record))
+			ExitPhase phase = t.getPhase();
+			// Held stock re-listed, or a sell re-listed at the exit price: this target is finished.
+			if (isFreshSell(record)
+				&& (phase == ExitPhase.CANCELLED_HOLDING || (phase == ExitPhase.PENDING && !t.isBuy())))
 			{
-				t.setPhase(ExitPhase.DONE);
-				log.debug("Exit Trades: slot {} item {} sell re-listed -> DONE", t.getSlot(), t.getItemId());
-				return true;
+				return advance(t, ExitPhase.DONE);
 			}
-			// Held stock re-listed closes a holding target.
-			if (t.getPhase() == ExitPhase.CANCELLED_HOLDING && isFreshSell(record))
+			boolean awaitingCollect = phase == ExitPhase.AWAITING_COLLECT;
+			if (t.isBuy() != record.isBuy()
+				|| !(awaitingCollect || phase == (t.isBuy() ? ExitPhase.PENDING_CANCEL : ExitPhase.PENDING)))
 			{
-				t.setPhase(ExitPhase.DONE);
-				log.debug("Exit Trades: slot {} item {} held stock re-listed -> DONE", t.getSlot(), t.getItemId());
-				return true;
+				continue;
 			}
 			// Buy lifecycle: cancel/fill -> collect -> hold. Always re-surface so the prompt tracks it.
-			if (t.isBuy() && record.isBuy()
-				&& (t.getPhase() == ExitPhase.PENDING_CANCEL || t.getPhase() == ExitPhase.AWAITING_COLLECT))
+			if (t.isBuy())
 			{
-				ExitPhase next = nextBuyPhase(t.getPhase(), record);
+				ExitPhase next = nextBuyPhase(phase, record);
 				if (next == ExitPhase.CANCELLED_HOLDING)
 				{
 					t.setHeldQuantity(record.getFilledQuantity()); // survive the inventory-update lag
 				}
-				if (next != t.getPhase())
-				{
-					t.setPhase(next);
-					log.debug("Exit Trades: slot {} item {} buy {} (filled {}) -> {}",
-						t.getSlot(), t.getItemId(), record.getState(), record.getFilledQuantity(), next);
-				}
-				return true;
+				return advance(t, next);
 			}
 			// A sell that fully sold on its own needs its profit collected before the slot frees.
-			if (!t.isBuy() && !record.isBuy()
-				&& (t.getPhase() == ExitPhase.PENDING || t.getPhase() == ExitPhase.AWAITING_COLLECT))
+			if (record.getState() == OfferState.FILLED && !awaitingCollect)
 			{
-				if (record.getState() == OfferState.FILLED && t.getPhase() != ExitPhase.AWAITING_COLLECT)
+				return advance(t, ExitPhase.AWAITING_COLLECT);
+			}
+			if (record.getState() == OfferState.COLLECTED)
+			{
+				// Cancelled-sell stock now in inventory: re-list it rather than finishing.
+				return advance(t, t.getHeldQuantity() > 0 ? ExitPhase.CANCELLED_HOLDING : ExitPhase.DONE);
+			}
+			if (record.getState() == OfferState.CANCELLED_EMPTY
+				|| record.getState() == OfferState.CANCELLED_PARTIAL)
+			{
+				// Player cancelled the sell to re-price it. Unsold stock goes to the GE collection
+				// box and must be collected before it can be re-listed (confirmed in-game), so mirror
+				// the buy path: await the collect, then re-list. Capturing the unsold quantity also
+				// distinguishes this from a sold-out sell when the collect lands.
+				if (!awaitingCollect)
 				{
-					t.setPhase(ExitPhase.AWAITING_COLLECT);
-					log.debug("Exit Trades: slot {} item {} sell filled -> AWAITING_COLLECT",
-						t.getSlot(), t.getItemId());
-					return true;
+					t.setHeldQuantity(Math.max(0, record.getTotalQuantity() - record.getFilledQuantity()));
 				}
-				if (record.getState() == OfferState.COLLECTED)
-				{
-					if (t.getHeldQuantity() > 0)
-					{
-						// Cancelled-sell stock now in inventory: re-list it rather than finishing.
-						t.setPhase(ExitPhase.CANCELLED_HOLDING);
-						if (log.isDebugEnabled())
-						{
-							log.debug("Exit Trades: slot {} item {} cancelled-sell stock collected -> CANCELLED_HOLDING",
-								t.getSlot(), t.getItemId());
-						}
-						return true;
-					}
-					t.setPhase(ExitPhase.DONE);
-					log.debug("Exit Trades: slot {} item {} sell profit collected -> DONE",
-						t.getSlot(), t.getItemId());
-					return true;
-				}
-				if (record.getState() == OfferState.CANCELLED_EMPTY
-					|| record.getState() == OfferState.CANCELLED_PARTIAL)
-				{
-					// Player cancelled the sell to re-price it. Unsold stock goes to the GE collection
-					// box and must be collected before it can be re-listed (confirmed in-game), so mirror
-					// the buy path: await the collect, then re-list. Capturing the unsold quantity also
-					// distinguishes this from a sold-out sell when the collect lands.
-					if (t.getPhase() != ExitPhase.AWAITING_COLLECT)
-					{
-						int unsold = Math.max(0, record.getTotalQuantity() - record.getFilledQuantity());
-						t.setHeldQuantity(unsold);
-						t.setPhase(ExitPhase.AWAITING_COLLECT);
-						if (log.isDebugEnabled())
-						{
-							log.debug("Exit Trades: slot {} item {} sell cancelled — {} unsold -> AWAITING_COLLECT",
-								t.getSlot(), t.getItemId(), unsold);
-						}
-					}
-					return true;
-				}
+				return advance(t, ExitPhase.AWAITING_COLLECT);
 			}
 		}
 		return false;
+	}
+
+	private static boolean advance(ExitSlotTarget t, ExitPhase next)
+	{
+		log.debug("Exit Trades: slot {} item {} held {}: {} -> {}",
+			t.getSlot(), t.getItemId(), t.getHeldQuantity(), t.getPhase(), next);
+		t.setPhase(next);
+		return true;
 	}
 
 	private static boolean isFreshSell(OfferRecord r)
@@ -352,16 +323,11 @@ public final class ExitTradesController
 		if (t.isBuy() && liveMatches
 			&& (t.getPhase() == ExitPhase.PENDING_CANCEL || t.getPhase() == ExitPhase.AWAITING_COLLECT))
 		{
-			onFocusTarget.accept(null);
-			onHighlightSlotForItem.accept(t.getItemId());
 			boolean collect = t.getPhase() == ExitPhase.AWAITING_COLLECT
 				|| live.getState() == OfferState.FILLED
 				|| live.getState() == OfferState.CANCELLED_PARTIAL
 				|| live.getFilledQuantity() >= live.getTotalQuantity();
-			log.debug("Exit Trades: prompt {} slot {} item {}",
-				collect ? "collect" : "cancel", t.getSlot(), t.getItemId());
-			onStatusMessage.accept("Exit Trades: " + (collect ? "collect the bought " : "cancel the buy offer for ")
-				+ t.getItemName(), t.getItemId());
+			promptAction(t, true, collect ? "collect the bought " : "cancel the buy offer for ");
 			return;
 		}
 
@@ -375,30 +341,15 @@ public final class ExitTradesController
 			{
 				// Sold on its own (collect the profit) or cancelled with unsold stock (collect it to
 				// re-list). Either way the collect must happen before the slot frees.
-				onFocusTarget.accept(null);
-				onHighlightSlotForItem.accept(t.getItemId());
-				if (t.getPhase() != ExitPhase.AWAITING_COLLECT)
-				{
-					t.setPhase(ExitPhase.AWAITING_COLLECT);
-				}
-				boolean cancelledStock = t.getHeldQuantity() > 0;
-				if (log.isDebugEnabled())
-				{
-					log.debug("Exit Trades: prompt collect ({}) slot {} item {}",
-						cancelledStock ? "cancelled" : "profit", t.getSlot(), t.getItemId());
-				}
-				onStatusMessage.accept("Exit Trades: collect the "
-					+ (cancelledStock ? "cancelled " : "profit for ") + t.getItemName(), t.getItemId());
+				t.setPhase(ExitPhase.AWAITING_COLLECT);
+				promptAction(t, true, t.getHeldQuantity() > 0 ? "collect the cancelled " : "collect the profit for ");
 				return;
 			}
 			// Still listed: re-list at the exit price — unless it's already at it.
 			long price = resolveExitPrice(t);
 			if (price > 0 && price == live.getPrice())
 			{
-				log.debug("Exit Trades: slot {} item {} already at exit price {} — skipping",
-					t.getSlot(), t.getItemId(), price);
-				t.setPhase(ExitPhase.DONE);
-				surfaceCurrent();
+				skip(t, "already at exit price");
 				return;
 			}
 			modifyingActiveOffer = true; // offer owns its slot; suppress the empty-slot sell glow
@@ -411,13 +362,7 @@ public final class ExitTradesController
 		// which reads 0 (nothing in inventory yet) and would wrongly mark the target done.
 		if (!t.isBuy() && t.getPhase() == ExitPhase.AWAITING_COLLECT)
 		{
-			onFocusTarget.accept(null);
-			onClearHighlights.run();
-			if (log.isDebugEnabled())
-			{
-				log.debug("Exit Trades: prompt collect (cancelled sell, slot freed) item {}", t.getItemId());
-			}
-			onStatusMessage.accept("Exit Trades: collect the cancelled " + t.getItemName(), t.getItemId());
+			promptAction(t, false, "collect the cancelled ");
 			return;
 		}
 
@@ -444,10 +389,7 @@ public final class ExitTradesController
 			return;
 		}
 
-		log.debug("Exit Trades: slot {} item {} no longer live and none held — skipping",
-			t.getSlot(), t.getItemId());
-		t.setPhase(ExitPhase.DONE);
-		surfaceCurrent();
+		skip(t, "no longer live and none held");
 	}
 
 	/**
@@ -481,17 +423,7 @@ public final class ExitTradesController
 				? Math.max(1, live.getTotalQuantity())
 				: Math.max(1, Math.max(inventoryQtySupplier.applyAsInt(itemId), t.getHeldQuantity()));
 			modifyingActiveOffer = ownsSlot;
-			if (ownsSlot)
-			{
-				onHighlightSlotForItem.accept(itemId);
-			}
-			else
-			{
-				onClearHighlights.run();
-			}
-			onFocusTarget.accept(FocusedFlip.forSell(itemId, t.getItemName(), price, qty));
-			onStatusMessage.accept("Exit Trades: re-list " + t.getItemName() + " at " + price, itemId);
-			log.debug("Exit Trades: scoped sell prompt to on-screen item {} @ {} (mode {})", itemId, price, mode);
+			promptSell(t, price, qty, ownsSlot);
 			return true;
 		}
 		return false;
@@ -507,12 +439,37 @@ public final class ExitTradesController
 	{
 		if (price <= 0)
 		{
-			log.debug("Exit Trades: no price data for item {} slot {} — skipping", t.getItemId(), t.getSlot());
 			onStatusMessage.accept("Exit Trades: no price data — skipping " + t.getItemName(), t.getItemId());
-			t.setPhase(ExitPhase.DONE);
-			surfaceCurrent();
+			skip(t, "no price data");
 			return;
 		}
+		promptSell(t, price, quantity, highlightSlot);
+	}
+
+	private void skip(ExitSlotTarget t, String reason)
+	{
+		log.debug("Exit Trades: skipping, {}", reason);
+		advance(t, ExitPhase.DONE);
+		surfaceCurrent();
+	}
+
+	private void promptSell(ExitSlotTarget t, long price, int quantity, boolean highlightSlot)
+	{
+		highlight(t, highlightSlot);
+		onFocusTarget.accept(FocusedFlip.forSell(t.getItemId(), t.getItemName(), price, quantity));
+		status(t, "re-list " + t.getItemName() + " at " + price);
+	}
+
+	/** Prompts a collect or cancel, which has no price to focus. */
+	private void promptAction(ExitSlotTarget t, boolean highlightSlot, String action)
+	{
+		onFocusTarget.accept(null);
+		highlight(t, highlightSlot);
+		status(t, action + t.getItemName());
+	}
+
+	private void highlight(ExitSlotTarget t, boolean highlightSlot)
+	{
 		if (highlightSlot)
 		{
 			onHighlightSlotForItem.accept(t.getItemId());
@@ -521,10 +478,12 @@ public final class ExitTradesController
 		{
 			onClearHighlights.run();
 		}
-		log.debug("Exit Trades: prompt re-list slot {} item {} phase {} @ {} (mode {})",
-			t.getSlot(), t.getItemId(), t.getPhase(), price, mode);
-		onFocusTarget.accept(FocusedFlip.forSell(t.getItemId(), t.getItemName(), price, Math.max(1, quantity)));
-		onStatusMessage.accept("Exit Trades: re-list " + t.getItemName() + " at " + price, t.getItemId());
+	}
+
+	private void status(ExitSlotTarget t, String message)
+	{
+		log.debug("Exit Trades: {} (slot {} phase {} mode {})", message, t.getSlot(), t.getPhase(), mode);
+		onStatusMessage.accept("Exit Trades: " + message, t.getItemId());
 	}
 
 	public static class PersistedTarget
@@ -584,9 +543,7 @@ public final class ExitTradesController
 		mode = state.mode;
 		for (PersistedTarget p : state.pending)
 		{
-			ExitSlotTarget t = p.buy
-				? ExitSlotTarget.forBuy(p.slot, p.itemId, p.itemName, p.buyBasis)
-				: ExitSlotTarget.sell(p.slot, p.itemId, p.itemName, p.buyBasis);
+			ExitSlotTarget t = new ExitSlotTarget(p.slot, p.itemId, p.itemName, p.buy, p.buyBasis);
 			t.setPhase(ExitPhase.valueOf(p.phase));
 			targets.add(t);
 		}

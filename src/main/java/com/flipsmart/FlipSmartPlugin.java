@@ -4,6 +4,7 @@ import com.flipsmart.api.dto.Dtos.OfferAdviceRequest;
 import com.flipsmart.api.dto.Dtos.OfferAdviceResponse;
 import com.flipsmart.api.dto.Dtos.OfferAdviceResult;
 import com.flipsmart.api.dto.Dtos.PriceTargetResponse;
+import com.flipsmart.api.dto.Dtos.ReadjustmentRequest;
 import com.flipsmart.api.dto.Dtos.ReadjustmentResponse;
 import com.flipsmart.api.dto.Dtos.SellPriceCheckRequest;
 import com.flipsmart.api.dto.Dtos.WikiPrice;
@@ -33,9 +34,7 @@ import com.flipsmart.util.ItemUtils;
 import com.flipsmart.util.TimeUtils;
 import com.flipsmart.util.GeTax;
 import com.google.gson.Gson;
-import com.google.gson.JsonObject;
 import com.google.inject.Provides;
-import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -418,15 +417,13 @@ public class FlipSmartPlugin extends Plugin
 	 */
 	public Long getCycleBasisForItem(int itemId, int quantity)
 	{
-		return roundTripLedger == null
-			? null : roundTripLedger.currentBasis(getCurrentRsnSafe().orElse(null), itemId, quantity);
+		return roundTripLedger.currentBasis(getCurrentRsnSafe().orElse(null), itemId, quantity);
 	}
 
 	/** Quantity of {@code itemId} the ledger currently observes the player to hold, or 0 if unknown. */
 	public int getHeldQuantityForItem(int itemId)
 	{
-		return roundTripLedger == null
-			? 0 : roundTripLedger.heldQuantity(getCurrentRsnSafe().orElse(null), itemId);
+		return roundTripLedger.heldQuantity(getCurrentRsnSafe().orElse(null), itemId);
 	}
 
 	/**
@@ -542,7 +539,7 @@ public class FlipSmartPlugin extends Plugin
 
 	public FlipAssistOverlay.FlipAssistStep getFlipAssistOverlayStep()
 	{
-		return flipAssistOverlay != null ? flipAssistOverlay.getCurrentStep() : FlipAssistOverlay.FlipAssistStep.SELECT_ITEM;
+		return flipAssistOverlay.getCurrentStep();
 	}
 
 	/**
@@ -687,7 +684,7 @@ public class FlipSmartPlugin extends Plugin
 	 */
 	public FlipAssistOverlay.FlipAssistStep getFlipAssistStep()
 	{
-		if (flipAssistOverlay == null || flipAssistOverlay.getFocusedFlip() == null)
+		if (flipAssistOverlay.getFocusedFlip() == null)
 		{
 			return null;
 		}
@@ -699,7 +696,7 @@ public class FlipSmartPlugin extends Plugin
 	 */
 	public boolean isFlipAssistActive()
 	{
-		return flipAssistOverlay != null && flipAssistOverlay.getFocusedFlip() != null;
+		return flipAssistOverlay.getFocusedFlip() != null;
 	}
 
 	/**
@@ -931,7 +928,7 @@ public class FlipSmartPlugin extends Plugin
 		{
 			if (offer.getItemId() == itemId && offer.getSlot() != null)
 			{
-				geSlotOverlay.setAdjustmentHighlight(offer.getSlot(), 0);
+				geSlotOverlay.setAdjustmentHighlight(offer.getSlot());
 				return;
 			}
 		}
@@ -1052,11 +1049,7 @@ public class FlipSmartPlugin extends Plugin
 
 		// Persist offer state before shutting down (handles cases where client is closed without logout)
 		// Try multiple RSN sources: session → lastKnownRsn → config
-		String rsnForPersistence = session.getRsn();
-		if (rsnForPersistence == null || rsnForPersistence.isEmpty())
-		{
-			rsnForPersistence = lastKnownRsn;
-		}
+		String rsnForPersistence = resolveStateRsn(session.getRsn(), lastKnownRsn);
 		if (rsnForPersistence == null || rsnForPersistence.isEmpty())
 		{
 			rsnForPersistence = configManager.getRSProfileConfiguration(CONFIG_GROUP, LAST_KNOWN_RSN_KEY);
@@ -1209,10 +1202,7 @@ public class FlipSmartPlugin extends Plugin
 
 		// Heal transient auto-mode blanks within ~1s instead of waiting for the next GE offer
 		// event. Cheap, deterministic, deduped, and gated on the offer-screen lock internally.
-		if (autoRecommendService != null)
-		{
-			autoRecommendService.onGameTickReresolve();
-		}
+		autoRecommendService.onGameTickReresolve();
 	}
 
 	/**
@@ -1223,10 +1213,6 @@ public class FlipSmartPlugin extends Plugin
 	 */
 	private void maintainOfferLockForSetup()
 	{
-		if (autoRecommendService == null)
-		{
-			return;
-		}
 		Widget setupDesc = client.getWidget(InterfaceID.GeOffers.SETUP_DESC);
 		boolean setupOpen = setupDesc != null && !setupDesc.isHidden();
 		if (setupOpen)
@@ -1248,7 +1234,7 @@ public class FlipSmartPlugin extends Plugin
 	/** Item id of the current Flip Assist recommendation, or {@code null} if none. */
 	public Integer getFocusedFlipItemId()
 	{
-		FocusedFlip focused = flipAssistOverlay != null ? flipAssistOverlay.getFocusedFlip() : null;
+		FocusedFlip focused = flipAssistOverlay.getFocusedFlip();
 		return focused != null ? focused.getItemId() : null;
 	}
 
@@ -1272,14 +1258,11 @@ public class FlipSmartPlugin extends Plugin
 		v9Store().persist(configManager, v9StateKey());
 		v9LoginMarketChecked.clear();
 		offlineSyncService.releaseForLogout();
-		if (activeOfferAdvisorService != null)
-		{
-			activeOfferAdvisorService.reconcile(Collections.emptySet());
-		}
+		activeOfferAdvisorService.reconcile(Collections.emptySet());
 		geSlotDecorator.revertAll();
 
 		// Stop auto-recommend on logout
-		if (autoRecommendService != null && autoRecommendService.isActive())
+		if (autoRecommendService.isActive())
 		{
 			autoRecommendService.stop();
 			if (flipFinderPanel != null)
@@ -1290,10 +1273,7 @@ public class FlipSmartPlugin extends Plugin
 		stopAutoRecommendRefreshTimer();
 
 		// Clear manual adjustment timers on logout
-		if (manualAdjustmentTracker != null)
-		{
-			manualAdjustmentTracker.clearAll();
-		}
+		manualAdjustmentTracker.clearAll();
 	}
 
 	private String v9StateKey()
@@ -1418,7 +1398,7 @@ public class FlipSmartPlugin extends Plugin
 
 		scheduleOneShot(PluginScheduler.STALE_FLIP_CLEANUP_DELAY_MS, this::performStaleFlipCleanup);
 
-		if (autoRecommendService != null && autoRecommendService.isActive())
+		if (autoRecommendService.isActive())
 		{
 			scheduleOneShot(PluginScheduler.AUTO_RECOMMEND_REEVALUATE_DELAY_MS, this::reevaluateAutoRecommendAfterLogin);
 		}
@@ -1453,18 +1433,9 @@ public class FlipSmartPlugin extends Plugin
 				flipsByItem.put(flip.getItemId(), flip);
 			}
 
-			int corrected = 0;
 			for (OfferRecord offer : offerStore.liveOffers())
 			{
-				if (correctOfferTimestamp(offer, flipsByItem))
-				{
-					corrected++;
-				}
-			}
-
-			if (corrected > 0)
-			{
-				log.debug("Corrected {} offer timestamps from backend active flips", corrected);
+				correctOfferTimestamp(offer, flipsByItem);
 			}
 		}).exceptionally(e ->
 		{
@@ -1479,17 +1450,17 @@ public class FlipSmartPlugin extends Plugin
 	 * local timestamps, since they're more accurate (set at offer placement time).
 	 * The backend's last_buy_time can be from older transactions for the same item.
 	 */
-	private boolean correctOfferTimestamp(OfferRecord offer, Map<Integer, ActiveFlip> flipsByItem)
+	private void correctOfferTimestamp(OfferRecord offer, Map<Integer, ActiveFlip> flipsByItem)
 	{
 		if (offer.getCreatedAtMillis() > 0)
 		{
-			return false; // Local timestamp exists — trust it
+			return; // Local timestamp exists — trust it
 		}
 
 		ActiveFlip flip = flipsByItem.get(offer.getItemId());
 		if (flip == null)
 		{
-			return false;
+			return;
 		}
 
 		long backendMs = (!offer.isBuy() && flip.getSellPlacedTime() != null)
@@ -1501,9 +1472,7 @@ public class FlipSmartPlugin extends Plugin
 			log.debug("Backfilled missing timestamp for {} from backend ({}m ago)",
 				offer.getItemName(), (System.currentTimeMillis() - backendMs) / 60000);
 			offerStore.correctCreatedAt(offer.getOfferId(), backendMs);
-			return true;
 		}
-		return false;
 	}
 
 	public boolean isClientThread()
@@ -1541,14 +1510,8 @@ public class FlipSmartPlugin extends Plugin
 
 	private void runEarlyAdjustmentCheck()
 	{
-		PlayerSession sess = getSession();
-		if (sess != null)
-		{
-			autoRecommendService.checkAdjustmentTimers(
-				flipFinderPanel != null ? flipFinderPanel.getCurrentRecommendations() : null
-			);
-			autoRecommendService.checkSellAdjustmentTimers();
-		}
+		autoRecommendService.checkAdjustmentTimers();
+		autoRecommendService.checkSellAdjustmentTimers();
 	}
 
 	
@@ -1562,37 +1525,27 @@ public class FlipSmartPlugin extends Plugin
 	private void syncRSN()
 	{
 		Player localPlayer = client.getLocalPlayer();
-		if (localPlayer == null)
-		{
-			log.debug("syncRSN: getLocalPlayer() is null, will retry on next tick");
-			rsnSyncPending = true;
-			return;
-		}
-
-		String rsn = localPlayer.getName();
+		String rsn = localPlayer != null ? localPlayer.getName() : null;
 		if (rsn == null || rsn.isEmpty())
 		{
-			log.debug("syncRSN: player name is null or empty, will retry on next tick");
+			log.debug("syncRSN: player not named yet, will retry on next tick");
 			rsnSyncPending = true;
 			return;
 		}
 
 		rsnSyncPending = false;
-		String previous = session.getRsn();
+		log.debug("RSN synced: {} -> {}", session.getRsn(), rsn);
+		adoptRsn(rsn);
+		updateAccountTypeCache();
+		pushRsnIfNeeded(rsn);
+	}
+
+	private void adoptRsn(String rsn)
+	{
 		session.setRsn(rsn);
 		lastKnownRsn = rsn;
 		configManager.setRSProfileConfiguration(CONFIG_GROUP, LAST_KNOWN_RSN_KEY, rsn);
 		offlineSyncService.onRsnResolved();
-		if (previous != null && !previous.equals(rsn))
-		{
-			log.debug("RSN switched: {} -> {}", previous, rsn);
-		}
-		else
-		{
-			log.debug("RSN synced: {}", rsn);
-		}
-		updateAccountTypeCache();
-		pushRsnIfNeeded(rsn);
 	}
 
 	/**
@@ -1635,10 +1588,7 @@ public class FlipSmartPlugin extends Plugin
 				if (!liveRsn.equals(cached))
 				{
 					log.debug("RSN refreshed from client: {} -> {}", cached, liveRsn);
-					session.setRsn(liveRsn);
-					lastKnownRsn = liveRsn;
-					configManager.setRSProfileConfiguration(CONFIG_GROUP, LAST_KNOWN_RSN_KEY, liveRsn);
-					offlineSyncService.onRsnResolved();
+					adoptRsn(liveRsn);
 				}
 				rsnMissingWarned = false;
 				return Optional.of(liveRsn);
@@ -1720,7 +1670,7 @@ public class FlipSmartPlugin extends Plugin
 			// Seed the offer store baseline (cumulative fill/spend) without recording a
 			// transaction, so the first live event after the burst records only the delta.
 			offerStore.apply(
-				com.flipsmart.trading.OfferEventMapper.toSignal(
+				new com.flipsmart.domain.offer.OfferSignal(
 					slot, state, itemId, itemName, totalQuantity, price, quantitySold, spent),
 				System.currentTimeMillis());
 			offerStoreSeeded = true;
@@ -1871,27 +1821,9 @@ public class FlipSmartPlugin extends Plugin
 			}
 		});
 
-		// Try to load custom icon from resources
-		BufferedImage iconImage = null;
-		try
-		{
-			iconImage = net.runelite.client.util.ImageUtil.loadImageResource(getClass(), "/flip_finder_icon.png");
-		}
-		catch (Exception e)
-		{
-			log.debug("Could not load flip finder icon, using default icon");
-		}
-
-		// If custom icon not found, create a default one
-		if (iconImage == null)
-		{
-			iconImage = createDefaultIcon();
-		}
-
-		// Create navigation button
 		flipFinderNavButton = net.runelite.client.ui.NavigationButton.builder()
 			.tooltip("FlipSmart")
-			.icon(iconImage)
+			.icon(net.runelite.client.util.ImageUtil.loadImageResource(getClass(), "/flip_finder_icon.png"))
 			.priority(7)
 			.panel(flipFinderPanel)
 			.build();
@@ -1933,22 +1865,6 @@ public class FlipSmartPlugin extends Plugin
 			flipFinderPanel.shutdown();
 			flipFinderPanel = null;
 		}
-	}
-
-	/**
-	 * Create a default icon for the Flip Finder button
-	 */
-	private BufferedImage createDefaultIcon()
-	{
-		// Create a simple default icon
-		BufferedImage image = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
-		java.awt.Graphics2D g = image.createGraphics();
-		g.setColor(java.awt.Color.ORANGE);
-		g.fillRect(2, 2, 12, 12);
-		g.setColor(java.awt.Color.WHITE);
-		g.drawString("F", 5, 12);
-		g.dispose();
-		return image;
 	}
 
 	/**
@@ -2102,11 +2018,9 @@ public class FlipSmartPlugin extends Plugin
 		}
 
 		// Check for inactive auto-recommend offers
-		if (autoRecommendService != null && autoRecommendService.isActive() && flipFinderPanel != null)
+		if (autoRecommendService.isActive() && flipFinderPanel != null)
 		{
-			autoRecommendService.checkInactiveOffers(
-				flipFinderPanel.getCurrentRecommendations()
-			);
+			autoRecommendService.checkInactiveOffers();
 		}
 	}
 
@@ -2130,7 +2044,7 @@ public class FlipSmartPlugin extends Plugin
 
 	private void runRefreshCycle()
 	{
-		boolean autoActive = autoRecommendService != null && autoRecommendService.isActive();
+		boolean autoActive = autoRecommendService.isActive();
 
 		if (autoActive)
 		{
@@ -2144,21 +2058,17 @@ public class FlipSmartPlugin extends Plugin
 			}
 
 			autoRecommendService.ensureAllOffersHaveTimers();
-			autoRecommendService.checkAdjustmentTimers(
-				flipFinderPanel != null ? flipFinderPanel.getCurrentRecommendations() : null);
+			autoRecommendService.checkAdjustmentTimers();
 			autoRecommendService.checkSellAdjustmentTimers();
 		}
 
-		if (manualAdjustmentTracker != null)
+		// Manual mode owns its own staleness prompts; ensure offers that predate this
+		// session (relog / plugin rebuild) pick up a timer before the check runs.
+		if (!autoActive && config.showAdjustmentPrompts())
 		{
-			// Manual mode owns its own staleness prompts; ensure offers that predate this
-			// session (relog / plugin rebuild) pick up a timer before the check runs.
-			if (!autoActive && config.showAdjustmentPrompts())
-			{
-				manualAdjustmentTracker.ensureTimersForLiveOffers();
-			}
-			manualAdjustmentTracker.checkTimers();
+			manualAdjustmentTracker.ensureTimersForLiveOffers();
 		}
+		manualAdjustmentTracker.checkTimers();
 	}
 
 	void stopAutoRecommendRefreshTimer()
@@ -2170,10 +2080,6 @@ public class FlipSmartPlugin extends Plugin
 	// waiting up to a full 30s cycle, debounced so a burst of slot events polls once.
 	public void maybeEventPollAdvisor()
 	{
-		if (!config.enableActiveOfferAdvisor() || config.flipTimeframe() != FlipSmartConfig.FlipTimeframe.ACTIVE)
-		{
-			return;
-		}
 		if (System.currentTimeMillis() - lastAdvisorPollMs >= PluginScheduler.ACTIVE_OFFER_ADVISOR_EVENT_DEBOUNCE_MS)
 		{
 			pollActiveOfferAdvisor();
@@ -2183,11 +2089,6 @@ public class FlipSmartPlugin extends Plugin
 	private void pollActiveOfferAdvisor()
 	{
 		if (!config.enableActiveOfferAdvisor() || config.flipTimeframe() != FlipSmartConfig.FlipTimeframe.ACTIVE)
-		{
-			return;
-		}
-		PlayerSession sess = getSession();
-		if (sess == null)
 		{
 			return;
 		}
@@ -2201,23 +2102,12 @@ public class FlipSmartPlugin extends Plugin
 				activeItemIds.add(o.getItemId());
 			}
 		}
-		if (activeOfferAdvisorService != null)
-		{
-			activeOfferAdvisorService.reconcile(activeItemIds);
-		}
+		activeOfferAdvisorService.reconcile(activeItemIds);
 		List<OfferAdviceRequest> requests = new ArrayList<>();
 		for (OfferRecord offer : liveOffers)
 		{
-			if (offer.getState() == OfferState.FILLED)
-			{
-				continue;
-			}
-			if (offer.getCreatedAtMillis() <= 0)
-			{
-				continue;
-			}
-			if (autoRecommendService != null
-				&& Integer.valueOf(offer.getItemId()).equals(autoRecommendService.getLockedItemId()))
+			if (offer.getState() == OfferState.FILLED || offer.getCreatedAtMillis() <= 0
+				|| Integer.valueOf(offer.getItemId()).equals(autoRecommendService.getLockedItemId()))
 			{
 				continue;
 			}
@@ -2228,7 +2118,7 @@ public class FlipSmartPlugin extends Plugin
 			// relaying the margin/courier only when it's on leaves the base advisor advice unchanged.
 			boolean aggressive = config.enableAggressiveAdvisor();
 			Long originalMargin = ActiveOfferAdvisorService.relayedMargin(aggressive,
-				autoRecommendService == null ? null : autoRecommendService.getOriginalMargin(offer.getItemId()));
+				autoRecommendService.getOriginalMargin(offer.getItemId()));
 			ActiveOfferAdvisorService.CourierState courier = ActiveOfferAdvisorService.relayedCourier(
 				aggressive, activeOfferAdvisorService.getCourierState(offer.getItemId()));
 			requests.add(ActiveOfferAdvisorService.buildSnapshot(
@@ -2238,10 +2128,7 @@ public class FlipSmartPlugin extends Plugin
 		{
 			return;
 		}
-		if (log.isDebugEnabled())
-		{
-			log.debug("active-offer advisor poll: {} offers (batched)", requests.size());
-		}
+		log.debug("active-offer advisor poll: {} offers (batched)", requests.size());
 		// On batch failure, skip this cycle — the next scheduled or event-driven poll retries.
 		long epoch = session.getEconomyEpoch();
 		apiClient.postOfferActionsBatchAsync(requests)
@@ -2253,20 +2140,14 @@ public class FlipSmartPlugin extends Plugin
 				}
 				for (OfferAdviceResult result : batch.getResults())
 				{
-					if (log.isDebugEnabled())
-					{
-						log.debug("offer-action {} -> {} newPrice={}",
-							result.getItemId(), result.getAction(), result.getNewPrice());
-					}
+					log.debug("offer-action {} -> {} newPrice={}",
+						result.getItemId(), result.getAction(), result.getNewPrice());
 					activeOfferAdvisorService.applyResponse(result.getItemId(), result);
 				}
 			})
 			.exceptionally(ex ->
 			{
-				if (log.isDebugEnabled())
-				{
-					log.debug("offer-actions batch poll failed: {}", ex.getMessage());
-				}
+				log.debug("offer-actions batch poll failed: {}", ex.getMessage());
 				return null;
 			});
 	}
@@ -2303,33 +2184,22 @@ public class FlipSmartPlugin extends Plugin
 		{
 			return;
 		}
-		PlayerSession sess = getSession();
-		if (sess == null)
-		{
-			return;
-		}
 		Integer itemId = resp.getItemIdHint();
 		if (itemId == null)
 		{
 			return;
 		}
-		sess.setRecommendedPrice(itemId, resp.getNewPrice());
-		if (autoRecommendService != null)
+		session.setRecommendedPrice(itemId, resp.getNewPrice());
+		OfferRecord offer = findLiveOfferForItem(itemId);
+		if (offer != null)
 		{
-			OfferRecord offer = findLiveOfferForItem(itemId);
-			if (offer != null)
-			{
-				autoRecommendService.surfaceAdvisorResell(offer, resp.getNewPrice(), resp.getNetProfitEstimate());
-			}
+			autoRecommendService.surfaceAdvisorResell(offer, resp.getNewPrice(), resp.getNetProfitEstimate());
 		}
 	}
 
 	public void clearActiveOfferSurface(int itemId)
 	{
-		if (autoRecommendService != null)
-		{
-			autoRecommendService.removeAdvisorResell(itemId);
-		}
+		autoRecommendService.removeAdvisorResell(itemId);
 	}
 
 	private static final long SELL_RECALC_DEBOUNCE_MS = 2000;
@@ -2355,12 +2225,7 @@ public class FlipSmartPlugin extends Plugin
 		{
 			return;
 		}
-		PlayerSession sess = getSession();
-		if (sess == null)
-		{
-			return;
-		}
-		Long originalSell = sess.getRecommendedPrice(itemId);
+		Long originalSell = session.getRecommendedPrice(itemId);
 		if (originalSell == null || originalSell <= 0)
 		{
 			return;
@@ -2390,14 +2255,14 @@ public class FlipSmartPlugin extends Plugin
 			.dailyVolume(dailyVolume == null ? 0 : dailyVolume)
 			.timeframe(FlipSmartConfig.FlipTimeframe.TWELVE_HOURS.getApiValue())
 			.style(config.flipStyle().getApiValue())
-			.rsn(sess.getRsn())
+			.rsn(session.getRsn())
 			.build();
 
-		long epoch = sess.getEconomyEpoch();
+		long epoch = session.getEconomyEpoch();
 		apiClient.postSellPriceCheckAsync(req)
 			.thenAccept(resp ->
 			{
-				if (resp == null || sess.getEconomyEpoch() != epoch)
+				if (resp == null || session.getEconomyEpoch() != epoch)
 				{
 					return;
 				}
@@ -2408,7 +2273,7 @@ public class FlipSmartPlugin extends Plugin
 				}
 				clientThread.invokeLater(() ->
 				{
-					if (sess.getEconomyEpoch() == epoch)
+					if (session.getEconomyEpoch() == epoch)
 					{
 						applyRecalced12hSellPrice(itemId, fresh);
 					}
@@ -2416,49 +2281,52 @@ public class FlipSmartPlugin extends Plugin
 			})
 			.exceptionally(ex ->
 			{
-				if (log.isDebugEnabled())
-				{
-					log.debug("12h sell-price recalc failed for {}: {}", itemId, ex.getMessage());
-				}
+				log.debug("12h sell-price recalc failed for {}: {}", itemId, ex.getMessage());
 				return null;
 			});
 	}
 
 	private void applyRecalced12hSellPrice(int itemId, long freshSellPrice)
 	{
-		PlayerSession sess = getSession();
-		if (sess == null)
-		{
-			return;
-		}
-		sess.setRecommendedPrice(itemId, freshSellPrice);
+		publishSellPrice(itemId, freshSellPrice);
+		notifyRecalced12hSellPrice(itemId, freshSellPrice);
+	}
+
+	/** Make a new sell price the one every surface shows: session, panel and the sell focus. */
+	private void publishSellPrice(int itemId, long price)
+	{
+		session.setRecommendedPrice(itemId, price);
 		if (flipFinderPanel != null)
 		{
-			flipFinderPanel.setDisplayedSellPrice(itemId, freshSellPrice);
+			flipFinderPanel.setDisplayedSellPrice(itemId, price);
 		}
-		if (grandExchangeTracker != null)
-		{
-			grandExchangeTracker.refreshSellFocus(itemId);
-		}
-		notifyRecalced12hSellPrice(itemId, freshSellPrice);
+		grandExchangeTracker.refreshSellFocus(itemId);
 	}
 
 	private void notifyRecalced12hSellPrice(int itemId, long freshSellPrice)
 	{
 		String itemName = itemManager.getItemComposition(itemId).getName();
-		String message = new ChatMessageBuilder()
-			.append(ChatColorType.HIGHLIGHT)
-			.append("[FlipSmart] ")
-			.append(ChatColorType.NORMAL)
+		queueChat(chatPrefix()
 			.append("Refreshed overnight sell price for " + itemName + " to ")
 			.append(ChatColorType.HIGHLIGHT)
 			.append(GpUtils.formatGPWithSuffix(freshSellPrice))
 			.append(ChatColorType.NORMAL)
-			.append(".")
-			.build();
+			.append("."));
+	}
+
+	private static ChatMessageBuilder chatPrefix()
+	{
+		return new ChatMessageBuilder()
+			.append(ChatColorType.HIGHLIGHT)
+			.append("[FlipSmart] ")
+			.append(ChatColorType.NORMAL);
+	}
+
+	private void queueChat(ChatMessageBuilder message)
+	{
 		chatMessageManager.queue(QueuedMessage.builder()
 			.type(ChatMessageType.CONSOLE)
-			.runeLiteFormattedMessage(message)
+			.runeLiteFormattedMessage(message.build())
 			.build());
 	}
 
@@ -2510,8 +2378,7 @@ public class FlipSmartPlugin extends Plugin
 		fs.setRemainingQty(filledQty);
 		fs.setLadderRung(0);
 		fs.setSavedAtMillis(System.currentTimeMillis());
-		PlayerSession sess = getSession();
-		Long target = sess != null ? sess.getRecommendedPrice(itemId) : null;
+		Long target = session.getRecommendedPrice(itemId);
 		if (target != null && target > 0)
 		{
 			fs.setOriginalTarget(target);
@@ -2522,11 +2389,6 @@ public class FlipSmartPlugin extends Plugin
 	public void maybeSuggestV9FirstListing(int itemId)
 	{
 		if (!isV9Timeframe(config.flipTimeframe()))
-		{
-			return;
-		}
-		PlayerSession sess = getSession();
-		if (sess == null)
 		{
 			return;
 		}
@@ -2548,7 +2410,7 @@ public class FlipSmartPlugin extends Plugin
 			return;
 		}
 		long originalTarget = V9SellArbitration.resolveFirstListingTarget(
-			sess.getRecommendedPrice(itemId), state);
+			session.getRecommendedPrice(itemId), state);
 		if (originalTarget <= 0)
 		{
 			return;
@@ -2557,7 +2419,7 @@ public class FlipSmartPlugin extends Plugin
 		{
 			return;
 		}
-		apiClient.getFirstListingAsync(itemId, state.getBuyPrice(), originalTarget, sess.getRsn())
+		apiClient.getFirstListingAsync(itemId, state.getBuyPrice(), originalTarget, session.getRsn())
 			.thenAccept(resp ->
 			{
 				if (resp == null || resp.getListingSellPrice() == null || resp.getListingSellPrice() <= 0)
@@ -2568,10 +2430,7 @@ public class FlipSmartPlugin extends Plugin
 			})
 			.exceptionally(ex ->
 			{
-				if (log.isDebugEnabled())
-				{
-					log.debug("v9 first-listing suggestion failed for {}: {}", itemId, ex.getMessage());
-				}
+				log.debug("v9 first-listing suggestion failed for {}: {}", itemId, ex.getMessage());
 				return null;
 			})
 			.whenComplete((r, t) -> v9FirstListingInFlight.remove(itemId));
@@ -2579,24 +2438,11 @@ public class FlipSmartPlugin extends Plugin
 
 	private void applyV9FirstListing(int itemId, PriceTargetResponse resp, long originalTarget)
 	{
-		PlayerSession sess = getSession();
-		if (sess == null)
-		{
-			return;
-		}
 		long listing = resp.getListingSellPrice();
 		log.info("[V9] first-listing item={} buy={} origTarget={} -> scenario={} strategy={} listing={} bMid={}",
 			itemId, v9Store().get(itemId) != null ? v9Store().get(itemId).getBuyPrice() : -1, originalTarget,
 			resp.getScenario(), resp.getListingStrategy(), listing, resp.getScenarioBMid());
-		sess.setRecommendedPrice(itemId, listing);
-		if (flipFinderPanel != null)
-		{
-			flipFinderPanel.setDisplayedSellPrice(itemId, listing);
-		}
-		if (grandExchangeTracker != null)
-		{
-			grandExchangeTracker.refreshSellFocus(itemId);
-		}
+		publishSellPrice(itemId, listing);
 		V9FlipState state = v9Store().get(itemId);
 		if (state != null)
 		{
@@ -2617,16 +2463,7 @@ public class FlipSmartPlugin extends Plugin
 		// Surface on the overlay + GE slot too, not chat-only, so the first listing is as
 		// visible as the re-adjustment ladder (chat lines are easily missed).
 		surfaceV9Prompt(itemId, detail, listingSellPrice);
-		String message = new ChatMessageBuilder()
-			.append(ChatColorType.HIGHLIGHT)
-			.append("[FlipSmart] ")
-			.append(ChatColorType.NORMAL)
-			.append(detail)
-			.build();
-		chatMessageManager.queue(QueuedMessage.builder()
-			.type(ChatMessageType.CONSOLE)
-			.runeLiteFormattedMessage(message)
-			.build());
+		queueChat(chatPrefix().append(detail));
 	}
 
 	// Prominent surfacing shared by the first listing and the re-adjustment ladder: the Flip
@@ -2642,13 +2479,10 @@ public class FlipSmartPlugin extends Plugin
 		{
 			autoRecommendService.surfaceAdvisorResell(live, price, null);
 		}
-		if (flipAssistOverlay != null)
+		flipAssistOverlay.setAutoStatusMessage(detail, itemId);
+		if (live != null && live.getSlot() != null)
 		{
-			flipAssistOverlay.setAutoStatusMessage(detail, itemId);
-		}
-		if (geSlotOverlay != null && live != null && live.getSlot() != null)
-		{
-			geSlotOverlay.setAdjustmentHighlight(live.getSlot(), price);
+			geSlotOverlay.setAdjustmentHighlight(live.getSlot());
 		}
 		return true;
 	}
@@ -2783,11 +2617,6 @@ public class FlipSmartPlugin extends Plugin
 
 	private void fireV9Readjustment(int itemId, V9FlipState state, int rung, boolean marketUp)
 	{
-		if (getSession() == null)
-		{
-			v9ReadjustInFlight.remove(itemId);
-			return;
-		}
 		WikiPrice market = apiClient.getWikiPrice(itemId);
 		Long instantSell = market != null ? market.instaBuy : null;
 		log.info("[V9] readjust request item={} scenario={} rung={} buy={} remaining={} realized={} origTarget={} instantSell={}{} bMid={}",
@@ -2801,7 +2630,7 @@ public class FlipSmartPlugin extends Plugin
 			state.setSeed(seed);
 			v9Store().put(state);
 		}
-		JsonObject body = FlipSmartApiClient.buildReadjustmentBody(
+		ReadjustmentRequest body = new ReadjustmentRequest(
 			state.getScenario(), rung, state.getBuyPrice(), state.getTotalQty(),
 			state.getRemainingQty(), state.getRealizedProfit(), state.getOriginalTarget(),
 			instantSell, state.getScenarioBMid(), seed);
@@ -2816,10 +2645,7 @@ public class FlipSmartPlugin extends Plugin
 			})
 			.exceptionally(ex ->
 			{
-				if (log.isDebugEnabled())
-				{
-					log.debug("v9 re-adjustment failed for {}: {}", itemId, ex.getMessage());
-				}
+				log.debug("v9 re-adjustment failed for {}: {}", itemId, ex.getMessage());
 				return null;
 			})
 			.whenComplete((r, t) -> v9ReadjustInFlight.remove(itemId));
@@ -2840,23 +2666,11 @@ public class FlipSmartPlugin extends Plugin
 		boolean priced = v9Priced(action, listingPrice, marketUp, live != null ? live.getPrice() : null);
 		if (priced)
 		{
-			PlayerSession sess = getSession();
-			if (sess != null)
-			{
-				sess.setRecommendedPrice(itemId, listingPrice);
-				if (flipFinderPanel != null)
-				{
-					flipFinderPanel.setDisplayedSellPrice(itemId, listingPrice);
-				}
-			}
-			if (grandExchangeTracker != null)
-			{
-				grandExchangeTracker.refreshSellFocus(itemId);
-			}
+			publishSellPrice(itemId, listingPrice);
 			String message = v9PromptCopy(itemId, resp.getDisposition(), listingPrice, false);
 			if (surfaceV9Prompt(itemId, message, listingPrice))
 			{
-				notifyV9Readjustment(message);
+				queueChat(chatPrefix().append(message));
 			}
 		}
 		if (v9ResolveRung(state, rung, marketUp, System.currentTimeMillis()))
@@ -2929,20 +2743,6 @@ public class FlipSmartPlugin extends Plugin
 		}
 	}
 
-	private void notifyV9Readjustment(String detail)
-	{
-		String message = new ChatMessageBuilder()
-			.append(ChatColorType.HIGHLIGHT)
-			.append("[FlipSmart] ")
-			.append(ChatColorType.NORMAL)
-			.append(detail)
-			.build();
-		chatMessageManager.queue(QueuedMessage.builder()
-			.type(ChatMessageType.CONSOLE)
-			.runeLiteFormattedMessage(message)
-			.build());
-	}
-
 	// True when V9 is tracking this item's flip, so legacy adjustment paths must stand down.
 	public boolean v9OwnsSell(int itemId)
 	{
@@ -2965,31 +2765,31 @@ public class FlipSmartPlugin extends Plugin
 			+ (long) filledQty * (fillPrice - state.getBuyPrice() - taxPerItem));
 		// Filling, so any re-price prompt for this offer no longer applies.
 		OfferRecord live = findLiveOfferForItem(itemId);
-		if (geSlotOverlay != null && live != null && live.getSlot() != null)
+		if (live != null && live.getSlot() != null)
 		{
 			geSlotOverlay.clearAdjustmentHighlight(live.getSlot());
 		}
 		if (complete || remaining <= 0)
 		{
 			v9Store().remove(itemId);
-			if (flipAssistOverlay != null)
+		}
+		else
+		{
+			// Only an armed flip has ladder rungs to re-anchor on a partial fill.
+			if (state.getListingTimestampMs() > 0)
 			{
-				flipAssistOverlay.clearAutoStatusForItem(itemId);
+				restartLadder(state);
 			}
-			return;
+			v9Store().put(state);
 		}
-		// Only an armed flip has ladder rungs to re-anchor on a partial fill.
-		if (state.getListingTimestampMs() > 0)
-		{
-			state.setListingTimestampMs(System.currentTimeMillis());
-			state.setLadderRung(0);
-			state.setLadder1ResolvedAtMs(0L);
-		}
-		v9Store().put(state);
-		if (flipAssistOverlay != null)
-		{
-			flipAssistOverlay.clearAutoStatusForItem(itemId);
-		}
+		flipAssistOverlay.clearAutoStatusForItem(itemId);
+	}
+
+	private static void restartLadder(V9FlipState state)
+	{
+		state.setListingTimestampMs(System.currentTimeMillis());
+		state.setLadderRung(0);
+		state.setLadder1ResolvedAtMs(0L);
 	}
 
 	// Player cancelled a V9-owned sell (manual adjustment / relist — OSRS requires cancel to
@@ -3001,14 +2801,9 @@ public class FlipSmartPlugin extends Plugin
 		{
 			return;
 		}
-		state.setListingTimestampMs(System.currentTimeMillis());
-		state.setLadderRung(0);
-		state.setLadder1ResolvedAtMs(0L);
+		restartLadder(state);
 		v9Store().put(state);
-		if (flipAssistOverlay != null)
-		{
-			flipAssistOverlay.clearAutoStatusForItem(itemId);
-		}
+		flipAssistOverlay.clearAutoStatusForItem(itemId);
 	}
 
 	// A NEW sell offer was actually placed for a V9 flip: arm the ladder and anchor its timer to
@@ -3024,9 +2819,7 @@ public class FlipSmartPlugin extends Plugin
 		{
 			return;
 		}
-		state.setListingTimestampMs(System.currentTimeMillis());
-		state.setLadderRung(0);
-		state.setLadder1ResolvedAtMs(0L);
+		restartLadder(state);
 		v9Store().put(state);
 		log.info("[V9] sell listed item={} scenario={} — ladder armed/anchored at real listing time",
 			itemId, state.getScenario());
@@ -3034,7 +2827,7 @@ public class FlipSmartPlugin extends Plugin
 
 	public void handleActiveOfferHandoff(OfferAdviceResponse resp)
 	{
-		if (autoRecommendService == null || resp == null || resp.getItemIdHint() == null)
+		if (resp == null || resp.getItemIdHint() == null)
 		{
 			return;
 		}
@@ -3070,10 +2863,6 @@ public class FlipSmartPlugin extends Plugin
 	 */
 	public long getExitBuyBasis(int itemId)
 	{
-		if (offerStore == null)
-		{
-			return 0;
-		}
 		OfferRecord best = null;
 		for (OfferRecord r : offerStore.forItem(itemId))
 		{
@@ -3089,7 +2878,7 @@ public class FlipSmartPlugin extends Plugin
 
 	public int getExitInventoryQty(int itemId)
 	{
-		return activeFlipTracker != null ? activeFlipTracker.getInventoryCountForItem(itemId) : 0;
+		return activeFlipTracker.getInventoryCountForItem(itemId);
 	}
 
 	/**
@@ -3099,7 +2888,7 @@ public class FlipSmartPlugin extends Plugin
 	 */
 	public List<Integer> getExitHeldSellItemIds()
 	{
-		return session != null ? new ArrayList<>(session.getCollectedItemIds()) : Collections.emptyList();
+		return new ArrayList<>(session.getCollectedItemIds());
 	}
 
 	/**
@@ -3108,7 +2897,7 @@ public class FlipSmartPlugin extends Plugin
 	 */
 	public long getExitBackendSellPrice(int itemId)
 	{
-		Long price = session != null ? session.getRecommendedPrice(itemId) : null;
+		Long price = session.getRecommendedPrice(itemId);
 		return price == null ? 0 : price;
 	}
 
@@ -3118,22 +2907,15 @@ public class FlipSmartPlugin extends Plugin
 	 */
 	public void startExitTrades(com.flipsmart.exit.ExitTradesMode mode)
 	{
-		if (exitTradesController == null)
-		{
-			return;
-		}
 		clientThread.invoke(() ->
 		{
 			exitTradesController.start(mode);
 			// Clear any stale buy focus left over from auto-recommend so sell-only mode doesn't
 			// briefly flash a buy before the normal flow re-focuses (most visible in REGULAR).
-			if (flipAssistOverlay != null)
+			FocusedFlip current = flipAssistOverlay.getFocusedFlip();
+			if (current != null && current.isBuying())
 			{
-				FocusedFlip current = flipAssistOverlay.getFocusedFlip();
-				if (current != null && current.isBuying())
-				{
-					flipAssistOverlay.setFocusedFlip(null);
-				}
+				flipAssistOverlay.setFocusedFlip(null);
 			}
 			exitTradesController.surfaceCurrent();
 		});
@@ -3144,19 +2926,10 @@ public class FlipSmartPlugin extends Plugin
 	{
 		clientThread.invoke(() ->
 		{
-			if (exitTradesController != null)
-			{
-				exitTradesController.clear();
-			}
-			if (flipAssistOverlay != null)
-			{
-				flipAssistOverlay.setFocusedFlip(null);
-				flipAssistOverlay.setAutoStatusMessage("", 0);
-			}
-			if (geSlotOverlay != null)
-			{
-				geSlotOverlay.clearAllAdjustmentHighlights();
-			}
+			exitTradesController.clear();
+			flipAssistOverlay.setFocusedFlip(null);
+			flipAssistOverlay.setAutoStatusMessage("", 0);
+			geSlotOverlay.clearAllAdjustmentHighlights();
 		});
 	}
 
@@ -3171,11 +2944,7 @@ public class FlipSmartPlugin extends Plugin
 	 */
 	private String stateKeyFor(String prefix)
 	{
-		String rsn = session.getRsn();
-		if (rsn == null || rsn.isEmpty())
-		{
-			rsn = lastKnownRsn;
-		}
+		String rsn = resolveStateRsn(session.getRsn(), lastKnownRsn);
 		if (rsn == null || rsn.isEmpty())
 		{
 			rsn = UNKNOWN_RSN_FALLBACK;
@@ -3195,10 +2964,6 @@ public class FlipSmartPlugin extends Plugin
 
 	private void persistExitTradesState()
 	{
-		if (exitTradesController == null)
-		{
-			return;
-		}
 		ExitTradesController.PersistedState state =
 			exitTradesController.getStateForPersistence(System.currentTimeMillis());
 		if (state == null)
@@ -3213,10 +2978,6 @@ public class FlipSmartPlugin extends Plugin
 
 	private void restoreExitTradesState()
 	{
-		if (exitTradesController == null)
-		{
-			return;
-		}
 		String json = configManager.getConfiguration(CONFIG_GROUP, getExitTradesStateKey());
 		if (json == null || json.isEmpty())
 		{
@@ -3252,7 +3013,7 @@ public class FlipSmartPlugin extends Plugin
 	 */
 	private void persistAutoRecommendState()
 	{
-		if (autoRecommendService == null || !autoRecommendService.isActive())
+		if (!autoRecommendService.isActive())
 		{
 			// Clean up any stale persisted state
 			configManager.unsetConfiguration(CONFIG_GROUP, getAutoRecommendStateKey());
@@ -3288,9 +3049,6 @@ public class FlipSmartPlugin extends Plugin
 				{
 					flipFinderPanel.updateAutoRecommendButton(true);
 				}
-
-				// Start the refresh timer
-				startAutoRecommendRefreshTimer();
 			}
 		}
 		catch (Exception e)

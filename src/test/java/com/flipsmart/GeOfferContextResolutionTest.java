@@ -339,7 +339,7 @@ public class GeOfferContextResolutionTest
 	public void buyFocusOnSameItemDoesNotTurnASellSetupScreenIntoABuy()
 	{
 		GeOfferDescriptionService service =
-			newServiceWithFocus(FocusedFlip.forBuy(SHARK, "Shark", 950, 500, 1_000));
+			newServiceWithFocus(FocusedFlip.forBuy(SHARK, "Shark", 950, 500, 1_000, 0));
 		openSetupWindow(SHARK, 1_010, 500, true);
 
 		long[] ctx = service.resolveOfferContext();

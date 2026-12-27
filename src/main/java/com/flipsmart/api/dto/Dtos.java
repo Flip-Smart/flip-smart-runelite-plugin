@@ -5,7 +5,6 @@ import com.flipsmart.domain.flip.CompletedFlip;
 import com.flipsmart.domain.flip.FlipRecommendation;
 import com.flipsmart.domain.offer.OfferAction;
 import com.google.gson.Gson;
-import com.google.gson.JsonElement;
 import com.google.gson.annotations.SerializedName;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
@@ -40,8 +39,6 @@ public final class Dtos
 	public static class ActiveFlipsResponse
 	{
 		private List<ActiveFlip> activeFlips;
-
-		private long totalInvested;
 	}
 
 	/**
@@ -82,23 +79,9 @@ public final class Dtos
 	@Data
 	public static class BankSnapshotResponse
 	{
-		private int id;
-
-		private String rsn;
-
-		private long totalValue;
-
-		private long inventoryValue;
-
-		private long geOffersValue;
-
 		private long totalWealth;
 
 		private int itemCount;
-
-		private String snapshotTime;
-
-		private String message;
 	}
 
 	/**
@@ -145,12 +128,7 @@ public final class Dtos
 	{
 		private int id;
 		private String name;
-		private String description;
-		private int itemCount;
-		private String shareId;
-		private boolean isPublic;
 		private boolean isActive;
-		private String createdAt;
 	}
 
 	/**
@@ -160,7 +138,6 @@ public final class Dtos
 	public static class BlocklistsResponse
 	{
 		private List<BlocklistSummary> blocklists;
-		private int count;
 	}
 
 	/**
@@ -170,8 +147,6 @@ public final class Dtos
 	public static class CompletedFlipsResponse
 	{
 		private List<CompletedFlip> flips;
-
-		private int count;
 	}
 
 	/**
@@ -202,17 +177,10 @@ public final class Dtos
 	/**
 	 * Parsed {@code GET /auth/entitlements} response. Replaces the hand-rolled
 	 * {@code JsonObject} walk that previously lived in the transport.
-	 *
-	 * <p>Premium is held as a raw {@link JsonElement} rather than a {@code Boolean}
-	 * so a non-primitive {@code is_premium} (object/array) defaults to false instead
-	 * of throwing during deserialization, preserving the original defensive parse.
 	 */
 	public static class EntitlementsResponse
 	{
 		private static final String STATUS_BLOCKED = "blocked";
-
-		@SerializedName("is_premium")
-		private JsonElement premiumElement;
 
 		private RsnEntitlement rsnEntitlement;
 
@@ -220,11 +188,6 @@ public final class Dtos
 		{
 			EntitlementsResponse parsed = gson.fromJson(body, EntitlementsResponse.class);
 			return parsed != null ? parsed : new EntitlementsResponse();
-		}
-
-		public boolean isPremium()
-		{
-			return premiumElement != null && premiumElement.isJsonPrimitive() && premiumElement.getAsBoolean();
 		}
 
 		public boolean isRsnBlocked()
@@ -253,8 +216,6 @@ public final class Dtos
 
 		private Boolean hasBuyLimit;
 
-		private long margin;
-
 		private long profit;
 
 		private int volume;
@@ -268,8 +229,6 @@ public final class Dtos
 	public static class FavoritesResponse
 	{
 		private List<FavoriteItem> items;
-
-		private int count;
 	}
 
 	/**
@@ -306,11 +265,7 @@ public final class Dtos
 
 		private long breakevenPrice;
 
-		private int adjustmentCount;
-
 		private String message;
-
-		private Integer dailyVolume;
 
 		private Integer nextCheckMinutes;
 
@@ -362,15 +317,7 @@ public final class Dtos
 	@Data
 	public static class FlipFinderResponse
 	{
-		private String flipStyle;
-
 		private Long cashStack;
-
-		private Double perSlotBudget;
-
-		private int totalItemsAnalyzed;
-
-		private int itemsMatchingCriteria;
 
 		private List<FlipRecommendation> recommendations;
 
@@ -391,8 +338,6 @@ public final class Dtos
 		public static class Subscription
 		{
 			private String tier;
-
-			private Integer recommendationLimit;
 		}
 	}
 
@@ -405,13 +350,7 @@ public final class Dtos
 	{
 		private int totalFlips;
 
-		private int successfulFlips;
-
 		private long totalProfit;
-
-		private double successRate;
-
-		private double averageRoi;
 	}
 
 	/**
@@ -442,11 +381,11 @@ public final class Dtos
 		private final String pool;
 		private final String side;
 		private final String stage;
-		private final Long listedAtMillis;
+		private final String listedAt;
 		private final long listedPrice;
 		private final int listedQuantity;
 		private final int filledQuantity;
-		private final Long lastFillAtMillis;
+		private final String lastFillAt;
 		private final Long currentMarketHigh;
 		private final Long currentMarketLow;
 		private final Long userAvgBuyPrice;
@@ -472,8 +411,6 @@ public final class Dtos
 	public static class OfferAdviceResponse
 	{
 		private String action;
-		private String reason;
-
 		private Long newPrice;
 
 		private Long netProfitEstimate;
@@ -513,8 +450,6 @@ public final class Dtos
 	@Data
 	public static class PluginSyncResponse
 	{
-		private int version;
-
 		private FlipFinderResponse flipFinder;
 
 		private ActiveFlipsResponse activeFlips;
@@ -547,8 +482,6 @@ public final class Dtos
 	public static class SellPriceCheckResponse
 	{
 		private long recommendedSellPrice;
-
-		private String reason;
 	}
 
 	/**
@@ -560,10 +493,6 @@ public final class Dtos
 	@Data
 	public static class PriceTargetResponse
 	{
-		private long recommendedBuyPrice;
-
-		private long recommendedSellPrice;
-
 		private Long listingSellPrice;
 
 		private String listingStrategy;
@@ -571,6 +500,22 @@ public final class Dtos
 		private String scenario;
 
 		private Long scenarioBMid;
+	}
+
+	/** Body of POST /price-targets/{id}/readjustment; null fields are left off the wire. */
+	@RequiredArgsConstructor
+	public static class ReadjustmentRequest
+	{
+		public final String scenario;
+		public final int ladder;
+		public final long buyPrice;
+		public final int totalQty;
+		public final int remainingQty;
+		public final long realizedProfit;
+		public final long originalTarget;
+		public final Long currentInstantSell;
+		public final Long scenarioBMid;
+		public final Long seed;
 	}
 
 	/**

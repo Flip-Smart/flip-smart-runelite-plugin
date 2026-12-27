@@ -152,47 +152,47 @@ public class AutoRecommendService
 
 	// Callback to update Flip Assist overlay and panel
 	@Setter
-	private volatile Consumer<FocusedFlip> onFocusChanged;
+	private volatile Consumer<FocusedFlip> onFocusChanged = focus -> { };
 
 	// Callback to update status text in the panel
 	@Setter
-	private volatile Consumer<String> onStatusChanged;
+	private volatile Consumer<String> onStatusChanged = status -> { };
 
 	// Callback when the queue advances (for panel highlight updates)
 	@Setter
-	private volatile Runnable onQueueAdvanced;
+	private volatile Runnable onQueueAdvanced = () -> { };
 
 	// Callback when skip exhausts the queue (to trigger a refresh)
 	@Setter
-	private volatile Runnable onQueueExhausted;
+	private volatile Runnable onQueueExhausted = () -> { };
 
 	// Callback to update the Flip Assist overlay message (when no flip is focused)
 	// ObjIntConsumer<message, itemId> — itemId <= 0 means no icon
 	@Setter
-	private volatile ObjIntConsumer<String> onOverlayMessageChanged;
+	private volatile ObjIntConsumer<String> onOverlayMessageChanged = (message, itemId) -> { };
 
 	// Clears all transient slot highlights and lights the live slot for the given
 	// item. Used by both the stale re-sell prompt and the collect prompt so the
 	// bright box always tracks the currently-prompted item.
 	@Setter
-	private volatile IntConsumer onHighlightItemSlot;
+	private volatile IntConsumer onHighlightItemSlot = itemId -> { };
 
 	// Clears all GE slot adjustment highlights when the stale-offer queue drains,
 	// so a slot highlight never lingers without a matching prompt.
 	@Setter
-	private volatile Runnable onClearAllHighlights;
+	private volatile Runnable onClearAllHighlights = () -> { };
 
 	// Sticky highlight callbacks (keyed by GE slot): keep a skipped-but-cooling action's
 	// orange box lit across focus changes, and drop it when the cooldown ends or the offer
 	// is acted on.
 	@Setter
-	private volatile IntConsumer onStickyHighlight;
+	private volatile IntConsumer onStickyHighlight = slot -> { };
 	@Setter
-	private volatile IntConsumer onClearStickyHighlight;
+	private volatile IntConsumer onClearStickyHighlight = slot -> { };
 
 	// Full highlight reset (transient + sticky) used when auto-mode stops.
 	@Setter
-	private volatile Runnable onResetAllHighlights;
+	private volatile Runnable onResetAllHighlights = () -> { };
 
 	// Items whose orange box is kept sticky because their action was skipped and is still
 	// cooling. Maps itemId -> the GE slot recorded at skip time, so the sticky box can be
@@ -212,7 +212,7 @@ public class AutoRecommendService
 
 	// Provider for the panel's displayed (smart) sell price — preferred over session's stored price
 	@Setter
-	private volatile IntFunction<Long> displayedSellPriceProvider;
+	private volatile IntFunction<Long> displayedSellPriceProvider = itemId -> null;
 
 	// Last overlay message sent — readable by the overlay as a fallback when the
 	// async callback result gets lost due to race conditions
@@ -231,7 +231,7 @@ public class AutoRecommendService
 	// change detection: resolveAndApply re-applies unchanged decisions on every offer event,
 	// while the tick re-resolve only calls on change.
 	@Setter
-	private Consumer<ActionDecision> onActionAlert;
+	private Consumer<ActionDecision> onActionAlert = decision -> { };
 
 	// Whether a FocusedFlip (buy/sell setup overlay) is currently shown. The game-tick
 	// re-resolve heals BLANK overlays only — it must never override an action already shown,
@@ -272,11 +272,6 @@ public class AutoRecommendService
 	public synchronized void start(List<FlipRecommendation> recommendations)
 	{
 		PlayerSession session = plugin.getSession();
-		if (session == null)
-		{
-			return;
-		}
-
 		if (plugin.getApiClient().isRsnBlocked())
 		{
 			updateStatus("Auto: Subscribe to Premium for this account");
@@ -309,12 +304,7 @@ public class AutoRecommendService
 		log.debug("Auto-recommend started with {} items in queue (sorted by volume asc)", queue.size());
 		focusCurrent();
 
-		// Schedule adjustment timers
-		// (reevaluateAfterLogin may have fired before auto was active)
-		rescheduleAdjustmentTimersAfterLogin();
-		rescheduleSellAdjustmentTimersAfterLogin();
-
-		// Immediately check timers that are already past deadline (don't wait for 2-min cycle)
+		// reevaluateAfterLogin may have fired before auto was active
 		ensureAllOffersHaveTimers();
 	}
 
@@ -334,16 +324,9 @@ public class AutoRecommendService
 		stickyHighlightSlots.clear();
 		advisorExitResellItems.clear();
 		advisorSurfacedItems.clear();
-		Runnable resetHighlights = onResetAllHighlights;
-		if (resetHighlights != null)
-		{
-			resetHighlights.run();
-		}
+		onResetAllHighlights.run();
 		PlayerSession session = plugin.getSession();
-		if (session != null)
-		{
-			session.clearStaleNotifications();
-		}
+		session.clearStaleNotifications();
 		queue.setCurrentIndex(0);
 		focusedCollectedItemId = -1;
 		lastAppliedDecision = null;
@@ -375,8 +358,7 @@ public class AutoRecommendService
 		focusNextAvailableAction();
 
 		// Reschedule adjustment timers from persisted offer timestamps
-		boolean hasStaleOffers = rescheduleAdjustmentTimersAfterLogin();
-		rescheduleSellAdjustmentTimersAfterLogin();
+		boolean hasStaleOffers = ensureAllOffersHaveTimers();
 
 		// If offers are already past their threshold, show a "checking" status
 		// instead of "Waiting for flips" and schedule an early timer check
@@ -407,33 +389,21 @@ public class AutoRecommendService
 		}
 
 		FlipRecommendation current = getCurrentRecommendation();
-		if (current == null || current.getItemId() != itemId)
+		boolean focused = current != null && current.getItemId() == itemId;
+		FlipRecommendation rec = focused ? current : findRecommendationForItem(itemId);
+		if (rec != null && (focused || rec.getRecommendedSellPrice() > 0))
 		{
-			// Non-focused buy: store sell price from queue.
-			FlipRecommendation rec = findRecommendationForItem(itemId);
-			if (rec != null && rec.getRecommendedSellPrice() > 0)
-			{
-				plugin.setRecommendedSellPrice(itemId, rec.getRecommendedSellPrice());
-				adjustments.putBuyPrice(itemId, rec.getRecommendedBuyPrice());
-				scheduleAdjustmentTimer(itemId, rec.getRecommendedBuyPrice());
-				captureOriginalMargin(itemId, rec);
-				log.debug("Auto-recommend: Non-focused buy for item {} - stored sell price {} from queue",
-					itemId, rec.getRecommendedSellPrice());
-			}
-		}
-		else
-		{
-			plugin.setRecommendedSellPrice(itemId, current.getRecommendedSellPrice());
-			adjustments.putBuyPrice(itemId, current.getRecommendedBuyPrice());
-			scheduleAdjustmentTimer(itemId, current.getRecommendedBuyPrice());
-			captureOriginalMargin(itemId, current);
-			log.debug("Auto-recommend: Buy order placed for {} - re-resolving", current.getItemName());
+			plugin.setRecommendedSellPrice(itemId, rec.getRecommendedSellPrice());
+			adjustments.putBuyPrice(itemId, rec.getRecommendedBuyPrice());
+			scheduleAdjustmentTimer(itemId);
+			captureOriginalMargin(itemId, rec);
+			log.debug("Auto-recommend: Buy order placed for {} (focused={}) - re-resolving", rec.getItemName(), focused);
 		}
 
 		// Route through the resolver so a still-open slot surfaces the next buy deterministically
 		// (full-queue scan), instead of the cursor-only advanceToNext that could miss a buyable
 		// item earlier in the queue and fall to "monitoring" until the user pressed Skip.
-		focusNextAvailableAction(true, itemId);
+		focusNextAvailableAction(itemId);
 	}
 
 	/**
@@ -506,12 +476,9 @@ public class AutoRecommendService
 			// a later event/tick. Off-screen we still bail, to avoid re-surfacing a listed sell.
 			boolean setupScreenOpen = java.util.Objects.equals(queue.getLockedItemId(), itemId);
 			Long knownPrice = resolveBestSellPrice(itemId);
-			if (setupScreenOpen && knownPrice != null && knownPrice > 0)
+			if (setupScreenOpen && knownPrice != null)
 			{
-				int qty = resolveRepriceQuantity(itemId);
-				FocusedFlip focus = FocusedFlip.forSell(itemId, itemName, knownPrice, qty, config.priceOffset(), sellBasis(itemId, qty));
-				invokeFocusCallback(focus);
-				updateStatus(String.format(MSG_SELL_FORMAT, itemName, GpUtils.formatGPWithSuffix(knownPrice)));
+				showSell(itemId, itemName, knownPrice, resolveRepriceQuantity(itemId));
 				return SellFocusResult.FOCUSED;
 			}
 			log.debug("Auto-recommend: Sell already active for {} - ignoring override", itemName);
@@ -530,7 +497,7 @@ public class AutoRecommendService
 		}
 
 		Long sellPrice = resolveBestSellPrice(itemId);
-		if (sellPrice == null || sellPrice <= 0)
+		if (sellPrice == null)
 		{
 			// Try to recover sell price from recommendation queue
 			FlipRecommendation rec = findRecommendationForItem(itemId);
@@ -555,11 +522,7 @@ public class AutoRecommendService
 			return SellFocusResult.UNAVAILABLE;
 		}
 
-		int priceOffset = config.priceOffset();
-		FocusedFlip focus = FocusedFlip.forSell(itemId, itemName, sellPrice, collectedQty, priceOffset, sellBasis(itemId, collectedQty));
-
-		invokeFocusCallback(focus);
-		updateStatus(String.format(MSG_SELL_FORMAT, itemName, GpUtils.formatGPWithSuffix(sellPrice)));
+		showSell(itemId, itemName, sellPrice, collectedQty);
 
 		log.debug("Auto-recommend: Override focus for sell {} x{} @ {} gp", itemName, collectedQty, sellPrice);
 		return SellFocusResult.FOCUSED;
@@ -613,10 +576,7 @@ public class AutoRecommendService
 		resolveActedItem(itemId);
 
 		PlayerSession session = plugin.getSession();
-		if (session != null)
-		{
-			session.removeCollectedItem(itemId);
-		}
+		session.removeCollectedItem(itemId);
 
 		log.debug("Auto-recommend: Sell order placed for item {} - checking next action", itemId);
 
@@ -702,17 +662,12 @@ public class AutoRecommendService
 
 		// A cancel frees a slot — rewind so a new recommendation surfaces immediately,
 		// but skip the just-cancelled item so we don't re-recommend what was dropped.
-		focusNextAvailableAction(true, itemId);
+		focusNextAvailableAction(itemId);
 	}
 
 	private void trackPartialBuyCancel(int itemId, int filledQuantity, int totalQuantity)
 	{
 		PlayerSession session = plugin.getSession();
-		if (session == null)
-		{
-			return;
-		}
-
 		session.addCollectedItem(itemId, filledQuantity, CollectOrigin.PARTIAL_CANCEL, System.currentTimeMillis());
 		ensureSellPriceAvailable(itemId);
 		ensureSellPriceFallback(itemId);
@@ -730,11 +685,6 @@ public class AutoRecommendService
 		}
 
 		PlayerSession session = plugin.getSession();
-		if (session == null)
-		{
-			return;
-		}
-
 		session.addCollectedItem(itemId, remainingQuantity);
 		updateSellPriceFromQueueOrFallback(itemId);
 		log.debug("Auto-recommend: Sell cancelled for item {} ({}/{} sold) - tracked {} for re-sell",
@@ -748,7 +698,7 @@ public class AutoRecommendService
 	private void ensureSellPriceFallback(int itemId)
 	{
 		PlayerSession session = plugin.getSession();
-		if (session == null || session.getRecommendedPrice(itemId) != null)
+		if (session.getRecommendedPrice(itemId) != null)
 		{
 			return;
 		}
@@ -795,7 +745,7 @@ public class AutoRecommendService
 			// directly, mirroring handleBuyCollected — instead of advancing to a new buy for the
 			// freed slot (where the resolver's S2 empty-slot buy would outrank the S3 re-list).
 			PlayerSession session = plugin.getSession();
-			boolean held = session != null && session.getCollectedItemIds().contains(itemId);
+			boolean held = session.getCollectedItemIds().contains(itemId);
 			if (!held)
 			{
 				adjustments.removeBuyPrice(itemId);
@@ -810,7 +760,7 @@ public class AutoRecommendService
 
 			log.debug("Auto-recommend: Sell collected for {} - advancing", itemName);
 			// Fully sold (nothing returned) — rewind so a new buy surfaces.
-			focusNextAvailableAction(true);
+			focusNextAvailableAction();
 		}
 	}
 
@@ -823,11 +773,6 @@ public class AutoRecommendService
 		log.debug("Auto-recommend: Buy collected for {} x{} - checking sell", itemName, quantity);
 
 		PlayerSession session = plugin.getSession();
-		if (session == null)
-		{
-			return;
-		}
-
 		ensureSellPriceAvailable(itemId);
 		boolean isCollected = session.getCollectedItemIds().contains(itemId);
 		Long sellPrice = session.getRecommendedPrice(itemId);
@@ -849,7 +794,7 @@ public class AutoRecommendService
 		}
 
 		// Nothing to sell for this collected buy — the slot is free, so rewind to a buy.
-		focusNextAvailableAction(true);
+		focusNextAvailableAction();
 	}
 
 	/**
@@ -859,27 +804,18 @@ public class AutoRecommendService
 	 */
 	private void focusNextAvailableAction()
 	{
-		focusNextAvailableAction(false, -1);
-	}
-
-	private void focusNextAvailableAction(boolean rewindToFirstAvailableBuy)
-	{
-		focusNextAvailableAction(rewindToFirstAvailableBuy, -1);
+		focusNextAvailableAction(-1);
 	}
 
 	/**
-	 * @param rewindToFirstAvailableBuy when a buy is the next action, rewind
-	 * {@code currentIndex} to the first still-valid queue item instead of relying on
-	 * its monotonically-advanced position. Set on slot-freeing events (collect /
-	 * cancel) so a freed slot always recovers a recommendation.
-	 * @param excludeItemId item id to skip when rewinding — set to the just-cancelled
+	 * @param excludeItemId item id never surfaced as the next buy — set to the just-cancelled
 	 * item so a cancel surfaces a different flip rather than re-recommending the same one.
 	 */
-	private void focusNextAvailableAction(boolean rewindToFirstAvailableBuy, int excludeItemId)
+	private void focusNextAvailableAction(int excludeItemId)
 	{
 		if (!plugin.isClientThread())
 		{
-			plugin.runOnClientThread(() -> focusNextAvailableAction(rewindToFirstAvailableBuy, excludeItemId));
+			plugin.runOnClientThread(() -> focusNextAvailableAction(excludeItemId));
 			return;
 		}
 		resolveAndApply(excludeItemId);
@@ -892,11 +828,17 @@ public class AutoRecommendService
 		reconcileStickyHighlights();
 		ResolverInput input = buildResolverInput(excludeItemId);
 		ActionDecision decision = actionResolver.resolve(input);
+		onActionAlert.accept(decision);
+		applyResolved(input, decision);
+		return decision;
+	}
+
+	private void applyResolved(ResolverInput input, ActionDecision decision)
+	{
 		log.debug("Auto-recommend: resolver decision {}/{} item={} slot={}",
 			decision.getKind(), decision.getStep(), decision.getItemId(), decision.getSlot());
 		focusedCollectedItemId = decision.getStep() == ActionStep.LIST ? decision.getItemId() : -1;
 		lastAppliedDecision = decision;
-		notifyActionAlert(decision);
 		applyDecision(decision);
 		// When the only thing we could have done was a buy we suppressed for a pending sell,
 		// tell the player we're holding for that item's price rather than showing a vague wait.
@@ -908,7 +850,6 @@ public class AutoRecommendService
 		{
 			surfacePendingSellStatus(input.getPendingSellItemId());
 		}
-		return decision;
 	}
 
 	/** Overlay message shown while auto holds a slot for a collected item awaiting its sell price. */
@@ -949,24 +890,12 @@ public class AutoRecommendService
 		// Re-offer every tick, before the change guard: an alert suppressed while the client
 		// was focused is still pending, and this is what delivers it once the player looks
 		// away. The notifier dedupes, so an unchanged action stays silent.
-		notifyActionAlert(decision);
+		onActionAlert.accept(decision);
 		if (decision.equals(lastAppliedDecision))
 		{
 			return;
 		}
-		log.debug("Auto-recommend: tick re-resolve {}/{} item={} slot={}",
-			decision.getKind(), decision.getStep(), decision.getItemId(), decision.getSlot());
-		focusedCollectedItemId = decision.getStep() == ActionStep.LIST ? decision.getItemId() : -1;
-		lastAppliedDecision = decision;
-		applyDecision(decision);
-		// Mirror resolveAndApply: when a buy was suppressed for a pending sell, hold with a
-		// clear message instead of the generic wait (keeps both resolve paths consistent).
-		// Same staleOffers guard so a cooling-down re-sell prompt is never clobbered.
-		if (decision.getStep() == ActionStep.NONE && input.isBlockBuyForPendingSell()
-			&& staleOffers.isEmpty())
-		{
-			surfacePendingSellStatus(input.getPendingSellItemId());
-		}
+		applyResolved(input, decision);
 	}
 
 	private void applyDecision(ActionDecision decision)
@@ -1017,22 +946,9 @@ public class AutoRecommendService
 	private void applyListDecision(int itemId)
 	{
 		PlayerSession session = plugin.getSession();
-		if (session == null)
-		{
-			promptCollection();
-			return;
-		}
 		String name = resolveItemName(itemId);
 		int qty = session.getCollectedQuantity(itemId);
 		focusSellForItem(itemId, name, qty);
-	}
-
-	private void notifyActionAlert(ActionDecision decision)
-	{
-		if (onActionAlert != null)
-		{
-			onActionAlert.accept(decision);
-		}
 	}
 
 	private String resolveItemName(int itemId)
@@ -1158,7 +1074,7 @@ public class AutoRecommendService
 
 		// Keep existing stored price — it was set when the buy was originally placed
 		PlayerSession session = plugin.getSession();
-		if (session != null && session.getRecommendedPrice(itemId) != null)
+		if (session.getRecommendedPrice(itemId) != null)
 		{
 			log.debug("Auto-recommend: Keeping existing sell price for item {} ({})",
 				itemId, session.getRecommendedPrice(itemId));
@@ -1282,15 +1198,7 @@ public class AutoRecommendService
 		{
 			if (!canStartNewBuy() && !hasCollectedItemsToSell())
 			{
-				// Don't overwrite stale offer prompts with "Monitoring active offers"
-				if (!staleOffers.isEmpty())
-				{
-					focusNextStaleOffer();
-				}
-				else
-				{
-					promptCollection();
-				}
+				promptCollection();
 			}
 			else if (hasCollectedItemsToSell() || (!queue.isEmpty() && canStartNewBuy()))
 			{
@@ -1314,8 +1222,7 @@ public class AutoRecommendService
 	 * Check for buy offers that haven't filled within the inactivity timeout.
 	 * Updates status to prompt user action. Does NOT auto-cancel.
 	 */
-	public synchronized void checkInactiveOffers(
-		List<FlipRecommendation> currentRecommendations)
+	public synchronized void checkInactiveOffers()
 	{
 		if (!active)
 		{
@@ -1387,7 +1294,7 @@ public class AutoRecommendService
 	 * When the timer expires, checkAdjustmentTimers() will prompt the user
 	 * to adjust the price if the recommendation has changed.
 	 */
-	private void scheduleAdjustmentTimer(int itemId, long itemPrice)
+	private void scheduleAdjustmentTimer(int itemId)
 	{
 		long delay = AdjustmentTimerUtils.INITIAL_CHECK_DELAY_MS;
 		long deadline = System.currentTimeMillis() + delay;
@@ -1398,25 +1305,18 @@ public class AutoRecommendService
 	/**
 	 * Reset the adjustment timer for an item (e.g., after a partial fill).
 	 */
-	public synchronized void resetAdjustmentTimer(int itemId, long itemPrice)
+	public synchronized void resetAdjustmentTimer(int itemId)
 	{
 		if (!active || !adjustments.hasBuyDeadline(itemId))
 		{
 			return;
 		}
 
-		long delay = AdjustmentTimerUtils.INITIAL_CHECK_DELAY_MS;
-		long deadline = System.currentTimeMillis() + delay;
-		adjustments.putBuyDeadline(itemId, deadline);
-		log.debug("Auto-recommend: Adjustment timer reset for item {} ({}m)", itemId, delay / 60000);
+		scheduleAdjustmentTimer(itemId);
 
 		// Clear stale-notified flag so the 15-minute inactivity check can fire again
 		// if the offer goes quiet after this fill
-		PlayerSession session = plugin.getSession();
-		if (session != null)
-		{
-			session.removeStaleNotified(itemId);
-		}
+		plugin.getSession().removeStaleNotified(itemId);
 	}
 
 	/**
@@ -1446,8 +1346,7 @@ public class AutoRecommendService
 	 *
 	 * Called periodically from the auto-recommend refresh timer (2-minute interval).
 	 */
-	public synchronized void checkAdjustmentTimers(
-		List<FlipRecommendation> currentRecommendations)
+	public synchronized void checkAdjustmentTimers()
 	{
 		if (!shouldRunLegacyAdjustment(config.flipTimeframe().getApiValue(), config.enableActiveOfferAdvisor()))
 		{
@@ -1461,9 +1360,7 @@ public class AutoRecommendService
 		}
 
 		long now = System.currentTimeMillis();
-		log.debug("Auto-recommend: Checking {} adjustment timers (recommendations={})",
-			adjustments.buyDeadlineCount(),
-			currentRecommendations != null ? currentRecommendations.size() : "null");
+		log.debug("Auto-recommend: Checking {} adjustment timers", adjustments.buyDeadlineCount());
 
 		Iterator<Map.Entry<Integer, Long>> iter = adjustments.buyDeadlineIterator();
 
@@ -1476,7 +1373,7 @@ public class AutoRecommendService
 			{
 				log.debug("Auto-recommend: Timer expired for {} (overdue by {}s)",
 					itemName, (now - deadline) / 1000);
-				processExpiredAdjustmentTimer(entry, currentRecommendations, iter, now);
+				processExpiredAdjustmentTimer(entry, iter, now);
 			}
 			else
 			{
@@ -1492,7 +1389,6 @@ public class AutoRecommendService
 	 */
 	private void processExpiredAdjustmentTimer(
 		Map.Entry<Integer, Long> entry,
-		List<FlipRecommendation> currentRecommendations,
 		Iterator<Map.Entry<Integer, Long>> iter,
 		long now)
 	{
@@ -1583,121 +1479,56 @@ public class AutoRecommendService
 			}
 		}
 
-		if (response.isReadjustBuy() && response.getRecommendedPrice() != null)
+		if (response.isCancelAndSell() || (response.isReadjustBuy() && response.getRecommendedPrice() != null))
 		{
-			log.debug("Auto-recommend: API recommends adjust {} buy {} → {} gp",
-				offer.getItemName(), offer.getPrice(), response.getRecommendedPrice());
+			log.debug("Auto-recommend: API says {} for {} buy at {} (recommended {})",
+				response.getAction(), offer.getItemName(), offer.getPrice(), response.getRecommendedPrice());
 			addToStaleQueue(offer);
 			adjustments.removeBuyDeadline(itemId);
 		}
-		else if (response.isCancelAndSell())
-		{
-			log.debug("Auto-recommend: API says cancel {} — margin gone", offer.getItemName());
-			addToStaleQueue(offer);
-			adjustments.removeBuyDeadline(itemId);
-		}
-	}
-
-	/**
-	 * Reschedule adjustment timers after login for any active unfilled buy offers
-	 * that don't already have a timer.
-	 *
-	 * Reads offer age from the live offer store (createdAtMillis is preserved
-	 * across sessions when offers are restored).
-	 *
-	 * @return true if any offers are already past their adjustment threshold
-	 */
-	private boolean rescheduleAdjustmentTimersAfterLogin()
-	{
-		PlayerSession session = plugin.getSession();
-		if (session == null)
-		{
-			return false;
-		}
-
-		long now = System.currentTimeMillis();
-		boolean anyAlreadyStale = false;
-
-		for (OfferRecord offer : offerStore.liveOffers())
-		{
-			if (!offer.isBuy() || offer.getState() == OfferState.FILLED
-				|| adjustments.hasBuyDeadline(offer.getItemId()))
-			{
-				continue;
-			}
-
-			long delayMs = AdjustmentTimerUtils.INITIAL_CHECK_DELAY_MS;
-			long offerAgeMs = now - offer.getEffectiveLastActivityAtMillis();
-			long remainingMs = delayMs - offerAgeMs;
-
-			if (remainingMs <= 0)
-			{
-				adjustments.putBuyDeadline(offer.getItemId(), now - 1);
-				anyAlreadyStale = true;
-				log.debug("Auto-recommend: {} already stale (age={}m, threshold={}m) — will check immediately",
-					offer.getItemName(), offerAgeMs / 60000, delayMs / 60000);
-			}
-			else
-			{
-				adjustments.putBuyDeadline(offer.getItemId(), now + remainingMs);
-				log.debug("Auto-recommend: Rescheduled adjustment timer for {} in {}m (age={}m, threshold={}m)",
-					offer.getItemName(), remainingMs / 60000, offerAgeMs / 60000, delayMs / 60000);
-			}
-		}
-
-		return anyAlreadyStale;
 	}
 
 	/**
 	 * Ensure all tracked offers have adjustment timers scheduled.
 	 * Called on each 2-minute refresh cycle to catch offers that were
 	 * missed (e.g., placed before a plugin rebuild or not present at login).
+	 *
+	 * @return true if a newly timed buy was already past its adjustment threshold
 	 */
-	public synchronized void ensureAllOffersHaveTimers()
+	public synchronized boolean ensureAllOffersHaveTimers()
 	{
 		if (!active)
 		{
-			return;
+			return false;
 		}
 
+		boolean anyBuyOverdue = false;
 		long now = System.currentTimeMillis();
 		for (OfferRecord offer : offerStore.liveOffers())
 		{
-			if (offer.getState() == OfferState.FILLED)
+			int itemId = offer.getItemId();
+			if (offer.getState() == OfferState.FILLED
+				|| (offer.isBuy() ? adjustments.hasBuyDeadline(itemId) : adjustments.hasSellState(itemId)))
 			{
 				continue;
 			}
 
-			if (offer.isBuy() && !adjustments.hasBuyDeadline(offer.getItemId()))
+			long offerAgeMs = now - offer.getEffectiveLastActivityAtMillis();
+			long deadline = loginCheckDeadlineMs(offerAgeMs, now);
+			if (offer.isBuy())
 			{
-				scheduleMissingBuyTimer(offer, now);
+				adjustments.putBuyDeadline(itemId, deadline);
+				anyBuyOverdue |= deadline < now;
 			}
-			else if (!offer.isBuy() && !adjustments.hasSellState(offer.getItemId()))
+			else
 			{
-				scheduleMissingSellTimer(offer, now);
+				adjustments.putSellState(itemId, new SellAdjustmentState(
+					itemId, offer.getItemName(), resolveSellCostBasis(offer), deadline));
 			}
+			log.debug("Auto-recommend: Scheduled missing timer for {} (buy={}, age={}m)",
+				offer.getItemName(), offer.isBuy(), offerAgeMs / 60000);
 		}
-	}
-
-	private void scheduleMissingBuyTimer(OfferRecord offer, long now)
-	{
-		long offerAgeMs = now - offer.getEffectiveLastActivityAtMillis();
-		long deadline = loginCheckDeadlineMs(offerAgeMs, now);
-		adjustments.putBuyDeadline(offer.getItemId(), deadline);
-		log.debug("Auto-recommend: Scheduled missing buy timer for {} (age={}m)",
-			offer.getItemName(), offerAgeMs / 60000);
-	}
-
-	private void scheduleMissingSellTimer(OfferRecord offer, long now)
-	{
-		long buyPrice = resolveSellCostBasis(offer);
-		long offerAgeMs = now - offer.getEffectiveLastActivityAtMillis();
-		long deadline = loginCheckDeadlineMs(offerAgeMs, now);
-		SellAdjustmentState state = new SellAdjustmentState(
-			offer.getItemId(), offer.getItemName(), buyPrice, deadline);
-		adjustments.putSellState(offer.getItemId(), state);
-		log.debug("Auto-recommend: Scheduled missing sell timer for {} (age={}m)",
-			offer.getItemName(), offerAgeMs / 60000);
+		return anyBuyOverdue;
 	}
 
 	// =====================
@@ -1720,19 +1551,13 @@ public class AutoRecommendService
 		// - cancelled/collected (no longer in GE)
 		// - became competitive (green border — price is back in the spread)
 		PlayerSession session = plugin.getSession();
-		if (session != null)
-		{
-			List<OfferRecord> currentOffers = offerStore.liveOffers();
-			staleOffers.pruneIrrelevant(o -> staleOfferNoLongerRelevant(o, currentOffers));
-		}
+		List<OfferRecord> currentOffers = offerStore.liveOffers();
+		staleOffers.pruneIrrelevant(o -> staleOfferNoLongerRelevant(o, currentOffers));
 
 		if (staleOffers.isEmpty())
 		{
 			// All stale offers handled — drop any lingering slot highlight, resume normal flow
-			if (onClearAllHighlights != null)
-			{
-				onClearAllHighlights.run();
-			}
+			onClearAllHighlights.run();
 			focusNextAvailableAction();
 			return false;
 		}
@@ -1806,25 +1631,7 @@ public class AutoRecommendService
 		{
 			return;
 		}
-		IntConsumer cb = onHighlightItemSlot;
-		if (cb != null)
-		{
-			cb.accept(itemId);
-		}
-	}
-
-	/**
-	 * Drop all transient slot highlights when a no-focus prompt has no slot of its
-	 * own to point at (monitoring / waiting), so a bright box from a prior focus
-	 * doesn't linger under it. Sticky skip-reminder boxes are preserved.
-	 */
-	private void clearTransientHighlights()
-	{
-		Runnable cb = onClearAllHighlights;
-		if (cb != null)
-		{
-			cb.run();
-		}
+		onHighlightItemSlot.accept(itemId);
 	}
 
 	/**
@@ -1925,11 +1732,7 @@ public class AutoRecommendService
 			return;
 		}
 		stickyHighlightSlots.put(itemId, slot);
-		IntConsumer cb = onStickyHighlight;
-		if (cb != null)
-		{
-			cb.accept(slot);
-		}
+		onStickyHighlight.accept(slot);
 	}
 
 	/** Stop tracking a sticky item and drop its orange box by the slot recorded at skip time. */
@@ -1938,11 +1741,7 @@ public class AutoRecommendService
 		Integer slot = stickyHighlightSlots.remove(itemId);
 		if (slot != null)
 		{
-			IntConsumer cb = onClearStickyHighlight;
-			if (cb != null)
-			{
-				cb.accept(slot);
-			}
+			onClearStickyHighlight.accept(slot);
 		}
 	}
 
@@ -2065,10 +1864,7 @@ public class AutoRecommendService
 		if (!exit)
 		{
 			PlayerSession sess = plugin.getSession();
-			if (sess != null)
-			{
-				sess.setRecommendedPrice(offer.getItemId(), price);
-			}
+			sess.setRecommendedPrice(offer.getItemId(), price);
 			advisorExitResellItems.remove(offer.getItemId());
 		}
 		else
@@ -2120,11 +1916,6 @@ public class AutoRecommendService
 	{
 		// Find the tracked sell offer to get current price and item name
 		PlayerSession session = plugin.getSession();
-		if (session == null)
-		{
-			return;
-		}
-
 		OfferRecord sellOffer = findTrackedSellOffer(itemId);
 		if (sellOffer == null)
 		{
@@ -2175,11 +1966,7 @@ public class AutoRecommendService
 			AdjustmentTimerUtils.INITIAL_CHECK_DELAY_MS / 60000);
 
 		// Clear stale-notified flag so the inactivity check can fire again
-		PlayerSession session = plugin.getSession();
-		if (session != null)
-		{
-			session.removeStaleNotified(itemId);
-		}
+		plugin.getSession().removeStaleNotified(itemId);
 	}
 
 	/**
@@ -2249,7 +2036,7 @@ public class AutoRecommendService
 			state.itemName, offer.getPrice(), state.averageBuyPrice, minutesSince, state.adjustmentCount);
 
 		PlayerSession session = plugin.getSession();
-		String rsn = session != null ? session.getRsnSafe().orElse(null) : null;
+		String rsn = session.getRsnSafe().orElse(null);
 
 		plugin.getApiClient().getFlipAdjustmentAsync(FlipAdjustmentRequest.builder()
 			.itemId(state.itemId)
@@ -2288,12 +2075,13 @@ public class AutoRecommendService
 			return;
 		}
 
+		// Every outcome re-checks later, in case the user doesn't act or the offer is still competitive
+		state.deadline = System.currentTimeMillis()
+			+ AdjustmentTimerUtils.nextCheckDelayMs(response.getNextCheckMinutes());
+
 		if (!response.needsActionOn(offer.getPrice()))
 		{
-			// Hold — reschedule using API-provided interval
-			long delay = AdjustmentTimerUtils.nextCheckDelayMs(response.getNextCheckMinutes());
-			state.deadline = System.currentTimeMillis() + delay;
-			log.debug("Auto-recommend: Sell hold for {} - rescheduling ({}m)", state.itemName, delay / 60000);
+			log.debug("Auto-recommend: Sell hold for {} - rescheduling", state.itemName);
 			return;
 		}
 
@@ -2313,71 +2101,12 @@ public class AutoRecommendService
 			addToStaleQueue(offer);
 
 			// Persist to session so relist auto-fill uses the adjusted price
-			PlayerSession sess = plugin.getSession();
-			if (sess != null)
-			{
-				sess.setRecommendedPrice(offer.getItemId(), newPrice);
-			}
-
-			// Reschedule in case user doesn't act or offer is still competitive
-			state.deadline = System.currentTimeMillis()
-				+ AdjustmentTimerUtils.nextCheckDelayMs(response.getNextCheckMinutes());
+			plugin.getSession().setRecommendedPrice(offer.getItemId(), newPrice);
 		}
 		else
 		{
-			// Unexpected action — log and reschedule
 			log.debug("Auto-recommend: Sell adjustment response for {}: action={}, message={}",
 				state.itemName, response.getAction(), response.getMessage());
-			state.deadline = System.currentTimeMillis()
-				+ AdjustmentTimerUtils.nextCheckDelayMs(response.getNextCheckMinutes());
-		}
-	}
-
-	/**
-	 * Reschedule sell adjustment timers after login for any active sell offers
-	 * that don't already have a timer.
-	 */
-	private void rescheduleSellAdjustmentTimersAfterLogin()
-	{
-		PlayerSession session = plugin.getSession();
-		if (session == null)
-		{
-			return;
-		}
-
-		long now = System.currentTimeMillis();
-
-		for (OfferRecord offer : offerStore.liveOffers())
-		{
-			if (offer.isBuy() || offer.getState() == OfferState.FILLED
-				|| adjustments.hasSellState(offer.getItemId()))
-			{
-				continue;
-			}
-
-			long buyPrice = resolveSellCostBasis(offer);
-
-			long delayMs = AdjustmentTimerUtils.INITIAL_CHECK_DELAY_MS;
-			long offerAgeMs = now - offer.getEffectiveLastActivityAtMillis();
-			long remainingMs = delayMs - offerAgeMs;
-
-			long deadline;
-			if (remainingMs <= 0)
-			{
-				deadline = now - 1;
-				log.debug("Auto-recommend: Sell {} already stale (age={}m, threshold={}m) — will check immediately",
-					offer.getItemName(), offerAgeMs / 60000, delayMs / 60000);
-			}
-			else
-			{
-				deadline = now + remainingMs;
-				log.debug("Auto-recommend: Rescheduled sell adjustment timer for {} in {}m (age={}m, threshold={}m)",
-					offer.getItemName(), remainingMs / 60000, offerAgeMs / 60000, delayMs / 60000);
-			}
-
-			SellAdjustmentState state = new SellAdjustmentState(
-				offer.getItemId(), offer.getItemName(), buyPrice, deadline);
-			adjustments.putSellState(offer.getItemId(), state);
 		}
 	}
 
@@ -2512,7 +2241,7 @@ public class AutoRecommendService
 
 		// Restore buy prices — needed as cost basis for sell adjustment calculations.
 		// Timers are NOT persisted — they're rebuilt from backend transaction timestamps
-		// on login via rescheduleAdjustmentTimersAfterLogin().
+		// on login via ensureAllOffersHaveTimers().
 		if (state.buyPrices != null)
 		{
 			adjustments.putAllBuyPrices(state.buyPrices);
@@ -2603,11 +2332,7 @@ public class AutoRecommendService
 				updateStatus("Auto: Finding more recommendations");
 				invokeOverlayMessageCallback("Finding more recommendations...");
 
-				Runnable exhaustedCallback = onQueueExhausted;
-				if (exhaustedCallback != null)
-				{
-					SwingUtilities.invokeLater(exhaustedCallback);
-				}
+				SwingUtilities.invokeLater(onQueueExhausted);
 			}
 			return;
 		}
@@ -2652,7 +2377,7 @@ public class AutoRecommendService
 		focusBuyOverlay(rec.getItemId(), rec.getItemName(),
 			rec.getRecommendedBuyPrice(), rec.getRecommendedQuantity(), rec.getRecommendedSellPrice(),
 			String.format("Auto: %d/%d - %s", queue.getCurrentIndex() + 1, queue.size(), rec.getItemName()));
-		invokeQueueAdvancedCallback();
+		SwingUtilities.invokeLater(onQueueAdvanced);
 	}
 
 	/**
@@ -2663,7 +2388,7 @@ public class AutoRecommendService
 	{
 		Long sellPrice = resolveBestSellPrice(itemId);
 
-		if (sellPrice == null || sellPrice <= 0)
+		if (sellPrice == null)
 		{
 			log.warn("Auto-recommend: No recommended sell price for {} ({})", itemName, itemId);
 			focusNextCollectedItemSell();
@@ -2677,21 +2402,16 @@ public class AutoRecommendService
 			sellQuantity = quantity;
 		}
 
-		int priceOffset = config.priceOffset();
-		FocusedFlip focus = FocusedFlip.forSell(
-			itemId,
-			itemName,
-			sellPrice,
-			sellQuantity,
-			priceOffset,
-			sellBasis(itemId, sellQuantity)
-		);
+		showSell(itemId, itemName, sellPrice, sellQuantity);
+		SwingUtilities.invokeLater(onQueueAdvanced);
+	}
 
-		invokeFocusCallback(focus);
-		invokeQueueAdvancedCallback();
-
-		updateStatus(String.format(MSG_SELL_FORMAT,
-			itemName, GpUtils.formatGPWithSuffix(sellPrice)));
+	/** Put the sell on the overlay at the offset price, floored at breakeven. */
+	private void showSell(int itemId, String itemName, long sellPrice, int quantity)
+	{
+		invokeFocusCallback(FocusedFlip.forSell(itemId, itemName, sellPrice, quantity,
+			config.priceOffset(), sellBasis(itemId, quantity)));
+		updateStatus(String.format(MSG_SELL_FORMAT, itemName, GpUtils.formatGPWithSuffix(sellPrice)));
 	}
 
 	/**
@@ -2706,27 +2426,11 @@ public class AutoRecommendService
 		{
 			Long sellPrice = resolveBestSellPrice(sellableItemId);
 
-			if (sellPrice != null && sellPrice > 0)
+			if (sellPrice != null)
 			{
-				String itemName = resolveItemName(sellableItemId);
-				int sellQuantity = resolveSellQuantity(sellableItemId);
-
-				int priceOffset = config.priceOffset();
-				FocusedFlip focus = FocusedFlip.forSell(
-					sellableItemId,
-					itemName,
-					sellPrice,
-					sellQuantity,
-					priceOffset,
-					sellBasis(sellableItemId, sellQuantity)
-				);
-
 				focusedCollectedItemId = sellableItemId;
-				invokeFocusCallback(focus);
-				invokeQueueAdvancedCallback();
-
-				updateStatus(String.format(MSG_SELL_FORMAT,
-					itemName, GpUtils.formatGPWithSuffix(sellPrice)));
+				showSell(sellableItemId, resolveItemName(sellableItemId), sellPrice, resolveSellQuantity(sellableItemId));
+				SwingUtilities.invokeLater(onQueueAdvanced);
 				return;
 			}
 
@@ -2767,7 +2471,7 @@ public class AutoRecommendService
 			{
 				continue;
 			}
-			if (isItemBeingAcquired(itemId))
+			if (offerStore.hasLiveBuyOfferForItem(itemId))
 			{
 				continue;
 			}
@@ -2803,11 +2507,7 @@ public class AutoRecommendService
 		}
 		if (inInventory)
 		{
-			return hasSellPrice(itemId) ? itemId : -1;
-		}
-		if (offerStore.hasLiveBuyOfferForItem(itemId))
-		{
-			return -1;
+			return resolveBestSellPrice(itemId) != null ? itemId : -1;
 		}
 		staleItems.add(itemId);
 		return -1;
@@ -2824,30 +2524,6 @@ public class AutoRecommendService
 		{
 			return null; // off-thread — cannot determine; caller must NOT treat as absent
 		}
-	}
-
-	/** True if a live buy offer is still filling for this item — don't surface it for sale yet. */
-	private boolean isItemBeingAcquired(int itemId)
-	{
-		return offerStore.hasLiveBuyOfferForItem(itemId);
-	}
-
-	private boolean isItemInInventory(int itemId)
-	{
-		try
-		{
-			return plugin.getInventoryCountForItem(itemId) > 0;
-		}
-		catch (Exception | AssertionError e)
-		{
-			return false; // Not on client thread — caller handles missing inventory gracefully
-		}
-	}
-
-	private boolean hasSellPrice(int itemId)
-	{
-		Long price = resolveBestSellPrice(itemId);
-		return price != null && price > 0;
 	}
 
 	/**
@@ -2911,11 +2587,7 @@ public class AutoRecommendService
 		{
 			return;
 		}
-		PlayerSession sess = plugin.getSession();
-		if (sess != null)
-		{
-			sess.setOriginalMargin(itemId, rec.getMargin());
-		}
+		plugin.getSession().setOriginalMargin(itemId, rec.getMargin());
 	}
 
 	/**
@@ -2927,7 +2599,7 @@ public class AutoRecommendService
 	public synchronized Long getOriginalMargin(int itemId)
 	{
 		PlayerSession sess = plugin.getSession();
-		Long persisted = sess == null ? null : sess.getOriginalMargin(itemId);
+		Long persisted = sess.getOriginalMargin(itemId);
 		if (persisted != null)
 		{
 			return persisted;
@@ -2941,6 +2613,8 @@ public class AutoRecommendService
 	 * it carries the most recent decision (initial smart-sell, or a manual/auto sell
 	 * adjustment) and is what the Flip Assist prompt reads. The panel's displayed
 	 * price is only a fallback for items the session hasn't seen yet.
+	 *
+	 * @return a positive price, or null when none is known
 	 */
 	private Long resolveBestSellPrice(int itemId)
 	{
@@ -2949,16 +2623,8 @@ public class AutoRecommendService
 		{
 			return sessionPrice;
 		}
-		IntFunction<Long> provider = displayedSellPriceProvider;
-		if (provider != null)
-		{
-			Long smartPrice = provider.apply(itemId);
-			if (smartPrice != null && smartPrice > 0)
-			{
-				return smartPrice;
-			}
-		}
-		return null;
+		Long smartPrice = displayedSellPriceProvider.apply(itemId);
+		return smartPrice != null && smartPrice > 0 ? smartPrice : null;
 	}
 
 	/**
@@ -2991,6 +2657,11 @@ public class AutoRecommendService
 			return;
 		}
 		invokeFocusCallback(null);
+		showCollectPrompt(target);
+	}
+
+	private void showCollectPrompt(OfferRecord target)
+	{
 		if (target.isBuy())
 		{
 			updateStatus("Auto: Collect " + target.getItemName() + " from GE");
@@ -3020,42 +2691,23 @@ public class AutoRecommendService
 		List<OfferRecord> completed = reconciledAwaitingCollection();
 		if (!completed.isEmpty() && plugin.hasCollectableGEOffers())
 		{
-			OfferRecord first = completed.get(0);
-			if (first.isBuy())
-			{
-				updateStatus("Auto: Collect " + first.getItemName() + " from GE");
-				invokeOverlayMessageCallback("Collect " + first.getItemName(), first.getItemId());
-			}
-			else
-			{
-				updateStatus("Auto: Collect profit from GE");
-				invokeOverlayMessageCallback("Collect profit from GE", COINS_ITEM_ID);
-			}
-			// Light the collect target's own slot so the highlight matches the prompt.
-			highlightItemSlot(first.getItemId());
+			showCollectPrompt(completed.get(0));
+			return;
 		}
-		else if (adjustments.hasBuyDeadlines() || adjustments.hasSellStates())
+
+		// Monitoring/waiting prompts point at no slot of their own, so drop any
+		// bright box left over from a prior focus rather than let it linger.
+		onClearAllHighlights.run();
+		if (adjustments.hasBuyDeadlines() || adjustments.hasSellStates())
 		{
-			// Monitoring/waiting prompts point at no slot of their own, so drop any
-			// bright box left over from a prior focus rather than let it linger.
-			clearTransientHighlights();
 			// Offers are being monitored for staleness — don't say "Waiting for flips"
 			updateStatus("Auto: Monitoring active offers");
 			invokeOverlayMessageCallback("Monitoring active offers");
 		}
 		else
 		{
-			clearTransientHighlights();
-			if (plugin.isFlipFinderLimitReached())
-			{
-				updateStatus("Auto: Waiting for flips");
-				invokeOverlayMessageCallback(MSG_FREE_LIMIT_REACHED);
-			}
-			else
-			{
-				updateStatus("Auto: Waiting for flips");
-				invokeOverlayMessageCallback(MSG_WAITING_FOR_FLIPS);
-			}
+			updateStatus("Auto: Waiting for flips");
+			invokeOverlayMessageCallback(plugin.isFlipFinderLimitReached() ? MSG_FREE_LIMIT_REACHED : MSG_WAITING_FOR_FLIPS);
 		}
 	}
 
@@ -3086,14 +2738,14 @@ public class AutoRecommendService
 	/** Queue-driven Exit Trades (breakeven/instant) owns the overlay; auto-recommend stays fully silent. */
 	private boolean exitOwnsOverlay()
 	{
-		return plugin != null && plugin.getExitTradesController() != null
+		return plugin.getExitTradesController() != null
 			&& plugin.getExitTradesController().ownsOverlay();
 	}
 
 	/** Any Exit Trades mode (including REGULAR sell-only) suppresses new buy suggestions. */
 	private boolean exitSuppressesBuys()
 	{
-		return plugin != null && plugin.getExitTradesController() != null
+		return plugin.getExitTradesController() != null
 			&& plugin.getExitTradesController().isActive();
 	}
 
@@ -3117,10 +2769,7 @@ public class AutoRecommendService
 
 		overlayFocusShown = focus != null;
 		Consumer<FocusedFlip> callback = onFocusChanged;
-		if (callback != null)
-		{
-			SwingUtilities.invokeLater(() -> callback.accept(focus));
-		}
+		SwingUtilities.invokeLater(() -> callback.accept(focus));
 	}
 
 	/** Lock auto-mode focus to the given item until the offer setup screen closes. Idempotent. */
@@ -3188,15 +2837,6 @@ public class AutoRecommendService
 		focusNextAvailableAction();
 	}
 
-	private void invokeQueueAdvancedCallback()
-	{
-		Runnable callback = onQueueAdvanced;
-		if (callback != null)
-		{
-			SwingUtilities.invokeLater(callback);
-		}
-	}
-
 	private void invokeOverlayMessageCallback(String message)
 	{
 		invokeOverlayMessageCallback(message, 0);
@@ -3206,20 +2846,14 @@ public class AutoRecommendService
 	{
 		lastOverlayMessage = message;
 		ObjIntConsumer<String> callback = onOverlayMessageChanged;
-		if (callback != null)
-		{
-			SwingUtilities.invokeLater(() -> callback.accept(message, itemId));
-		}
+		SwingUtilities.invokeLater(() -> callback.accept(message, itemId));
 	}
 
 	private void updateStatus(String status)
 	{
 		log.debug("Auto-recommend status: {}", status);
 		Consumer<String> callback = onStatusChanged;
-		if (callback != null)
-		{
-			SwingUtilities.invokeLater(() -> callback.accept(status));
-		}
+		SwingUtilities.invokeLater(() -> callback.accept(status));
 	}
 
 	// =====================
@@ -3308,48 +2942,44 @@ public class AutoRecommendService
 		List<CollectedItem> collected = new ArrayList<>();
 		boolean blockBuyForPendingSell = false;
 		int pendingSellItemId = -1;
-		if (session != null)
+		for (Integer itemId : session.getCollectedItemIds())
 		{
-			for (Integer itemId : session.getCollectedItemIds())
+			if (offerStore.hasActiveSellOfferForItem(itemId))
 			{
-				if (offerStore.hasActiveSellOfferForItem(itemId))
-				{
-					continue;
-				}
-				if (isItemBeingAcquired(itemId))
-				{
-					continue;
-				}
-				if (!isItemInInventory(itemId))
-				{
-					continue;
-				}
-				Long resolvedPrice = resolveBestSellPrice(itemId);
-				if (resolvedPrice == null || resolvedPrice <= 0)
-				{
-					// The sell price hasn't resolved yet (e.g. a transient wiki-price timeout).
-					// For a short grace window after collection, flag a pending sell so the
-					// resolver holds the free slot instead of spending it on a new buy that
-					// would strand this just-collected item. Past the window we fall through,
-					// so a permanently-unresolved price can never wedge trading.
-					if (now - session.getCollectedAtMillis(itemId) < PENDING_SELL_PRICE_GRACE_MS)
-					{
-						blockBuyForPendingSell = true;
-						if (pendingSellItemId < 0)
-						{
-							pendingSellItemId = itemId;
-						}
-					}
-					continue;
-				}
-				CollectOrigin origin = session.getCollectOrigin(itemId);
-				if (origin == null)
-				{
-					origin = CollectOrigin.COMPLETED_BUY;
-				}
-				collected.add(new CollectedItem(itemId, origin, true,
-					session.getCollectedAtMillis(itemId)));
+				continue;
 			}
+			if (offerStore.hasLiveBuyOfferForItem(itemId))
+			{
+				continue;
+			}
+			if (!Boolean.TRUE.equals(inventoryContains(itemId)))
+			{
+				continue;
+			}
+			if (resolveBestSellPrice(itemId) == null)
+			{
+				// The sell price hasn't resolved yet (e.g. a transient wiki-price timeout).
+				// For a short grace window after collection, flag a pending sell so the
+				// resolver holds the free slot instead of spending it on a new buy that
+				// would strand this just-collected item. Past the window we fall through,
+				// so a permanently-unresolved price can never wedge trading.
+				if (now - session.getCollectedAtMillis(itemId) < PENDING_SELL_PRICE_GRACE_MS)
+				{
+					blockBuyForPendingSell = true;
+					if (pendingSellItemId < 0)
+					{
+						pendingSellItemId = itemId;
+					}
+				}
+				continue;
+			}
+			CollectOrigin origin = session.getCollectOrigin(itemId);
+			if (origin == null)
+			{
+				origin = CollectOrigin.COMPLETED_BUY;
+			}
+			collected.add(new CollectedItem(itemId, origin, true,
+				session.getCollectedAtMillis(itemId)));
 		}
 
 		int surfaceableItemId = -1;

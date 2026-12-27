@@ -17,7 +17,7 @@ public class OfferActionBodyTest
 			.pool("high_vol")
 			.side("sell")
 			.stage("initial")
-			.listedAtMillis(1781035200000L)
+			.listedAt("2026-06-09T20:00:00Z")
 			.listedPrice(1000)
 			.listedQuantity(10)
 			.filledQuantity(0)
@@ -26,7 +26,7 @@ public class OfferActionBodyTest
 			.userAvgBuyPrice(990L)
 			.build();
 
-		JsonObject body = FlipSmartApiClient.buildOfferActionBody(req);
+		JsonObject body = com.flipsmart.api.ApiHttpTransport.snakeCase(new com.google.gson.Gson()).toJsonTree(req).getAsJsonObject();
 
 		assertEquals(12345, body.get("item_id").getAsInt());
 		assertEquals("high_vol", body.get("pool").getAsString());
@@ -46,14 +46,14 @@ public class OfferActionBodyTest
 	{
 		return OfferAdviceRequest.builder()
 			.itemId(1).pool("mid_vol").side("buy").stage("initial")
-			.listedAtMillis(1781035200000L).listedPrice(5).listedQuantity(1).filledQuantity(0);
+			.listedAt("2026-06-09T20:00:00Z").listedPrice(5).listedQuantity(1).filledQuantity(0);
 	}
 
 	@Test
 	public void omitsNullMarketAndBuyPrice()
 	{
 		OfferAdviceRequest req = createBaseRequestBuilder().build();
-		JsonObject body = FlipSmartApiClient.buildOfferActionBody(req);
+		JsonObject body = com.flipsmart.api.ApiHttpTransport.snakeCase(new com.google.gson.Gson()).toJsonTree(req).getAsJsonObject();
 		assertFalse(body.has("current_market_high"));
 		assertFalse(body.has("current_market_low"));
 		assertFalse(body.has("user_avg_buy_price"));
@@ -65,11 +65,11 @@ public class OfferActionBodyTest
 	{
 		OfferAdviceRequest req = OfferAdviceRequest.builder()
 			.itemId(4151).pool("mid_vol").side("buy").stage("initial")
-			.listedAtMillis(1781035200000L).listedPrice(100000).listedQuantity(10).filledQuantity(5)
+			.listedAt("2026-06-09T20:00:00Z").listedPrice(100000).listedQuantity(10).filledQuantity(5)
 			.originalMargin(10000L).previousPositionMargin(9000L)
 			.consecutiveMarginDecreases(1).cumulativeMarginReductionPct(0.1)
 			.build();
-		JsonObject body = FlipSmartApiClient.buildOfferActionBody(req);
+		JsonObject body = com.flipsmart.api.ApiHttpTransport.snakeCase(new com.google.gson.Gson()).toJsonTree(req).getAsJsonObject();
 		assertEquals(10000, body.get("original_margin").getAsInt());
 		assertEquals(9000, body.get("previous_position_margin").getAsInt());
 		assertEquals(1, body.get("consecutive_margin_decreases").getAsInt());
@@ -80,7 +80,7 @@ public class OfferActionBodyTest
 	public void omitsNullCourierMarginsButKeepsCounters()
 	{
 		OfferAdviceRequest req = createBaseRequestBuilder().build();
-		JsonObject body = FlipSmartApiClient.buildOfferActionBody(req);
+		JsonObject body = com.flipsmart.api.ApiHttpTransport.snakeCase(new com.google.gson.Gson()).toJsonTree(req).getAsJsonObject();
 		assertFalse(body.has("original_margin"));
 		assertFalse(body.has("previous_position_margin"));
 		assertEquals(0, body.get("consecutive_margin_decreases").getAsInt());

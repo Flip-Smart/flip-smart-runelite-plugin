@@ -77,7 +77,6 @@ public class LoginPanel
 	// Discord device auth polling
 	private ScheduledExecutorService deviceAuthScheduler;
 	private ScheduledFuture<?> deviceAuthPollTask;
-	private volatile String currentDeviceCode;
 
 	// Auth transition timer (tracked for cleanup)
 	private Timer authTransitionTimer;
@@ -145,9 +144,6 @@ public class LoginPanel
 		setLoginButtonsEnabled(true);
 	}
 
-	/**
-	 * Build the login/signup panel
-	 */
 	/** A maximum size that lets a component fill its column but caps its height. */
 	static Dimension fullWidth(int height)
 	{
@@ -251,11 +247,11 @@ public class LoginPanel
 			BorderFactory.createCompoundBorder(
 				BorderFactory.createLineBorder(ColorScheme.BRAND_ORANGE),
 				BorderFactory.createEmptyBorder(8, 15, 8, 15)),
-			e -> handleSignup());
+			e -> submitCredentials("Creating account...", apiClient::signup));
 
 		// Login button
 		loginButton = actionButton("Login", ColorScheme.BRAND_ORANGE,
-			BorderFactory.createEmptyBorder(8, 15, 8, 15), e -> handleLogin());
+			BorderFactory.createEmptyBorder(8, 15, 8, 15), e -> submitCredentials("Logging in...", apiClient::login));
 
 		buttonsPanel.add(signupButton);
 		buttonsPanel.add(loginButton);
@@ -299,85 +295,41 @@ public class LoginPanel
 	 */
 	public void checkAuthenticationAndShow()
 	{
-		// First, try to authenticate with refresh token (secure method)
+		setEmailField(config.email());
+
 		String refreshToken = config.refreshToken();
-		String email = config.email();
-
-		if (refreshToken != null && !refreshToken.isEmpty())
+		if (refreshToken == null || refreshToken.isEmpty())
 		{
-			// Pre-fill email field if available
-			if (email != null && !email.isEmpty())
-			{
-				emailField.setText(email);
-			}
-
-			// Load refresh token into API client and try to authenticate
-			apiClient.setRefreshToken(refreshToken);
-
-			apiClient.refreshAccessTokenAsync().thenAccept(success ->
-				SwingUtilities.invokeLater(() -> {
-					if (Boolean.TRUE.equals(success))
-					{
-						saveRefreshToken(apiClient.getRefreshToken());
-						onAuthenticationSuccess(null, false);
-					}
-					else
-					{
-						// Only clear persisted token if explicitly rejected (401)
-						if (apiClient.getRefreshToken() == null)
-						{
-							clearRefreshToken();
-						}
-						else
-						{
-							log.debug("Refresh token auth failed (transient) - keeping token for next attempt");
-						}
-						promptForLogin();
-					}
-				})
-			).exceptionally(e -> {
-				log.debug("Refresh token auth failed: {}", e.getMessage());
-				SwingUtilities.invokeLater(this::promptForLogin);
-				return null;
-			});
-		}
-		else
-		{
-			// No refresh token at all -- straight to the login form.
 			promptForLogin();
+			return;
 		}
+
+		// Load refresh token into API client and try to authenticate
+		apiClient.setRefreshToken(refreshToken);
+		apiClient.refreshAccessTokenAsync().thenAccept(success -> SwingUtilities.invokeLater(() ->
+		{
+			if (Boolean.TRUE.equals(success))
+			{
+				saveRefreshToken(apiClient.getRefreshToken());
+				onAuthenticationSuccess(null);
+				return;
+			}
+			// Only clear persisted token if explicitly rejected (401)
+			if (apiClient.getRefreshToken() == null)
+			{
+				clearRefreshToken();
+			}
+			else
+			{
+				log.debug("Refresh token auth failed (transient) - keeping token for next attempt");
+			}
+			promptForLogin();
+		}));
 	}
 
-	/**
-	 * No usable refresh token, so fall back to the login form. The email is pre-filled
-	 * from config so the user only has to re-enter their password.
-	 */
 	private void promptForLogin()
 	{
-		String email = config.email();
-		if (email != null && !email.isEmpty())
-		{
-			emailField.setText(email);
-		}
-
-		loginStatusLabel.setText("Please login to continue");
-		loginStatusLabel.setForeground(Color.LIGHT_GRAY);
-	}
-
-	/**
-	 * Handle login button click
-	 */
-	private void handleLogin()
-	{
-		submitCredentials("Logging in...", apiClient::login);
-	}
-
-	/**
-	 * Handle signup button click
-	 */
-	private void handleSignup()
-	{
-		submitCredentials("Creating account...", apiClient::signup);
+		setLoginStatusText("Please login to continue", Color.LIGHT_GRAY);
 	}
 
 	/**
@@ -408,11 +360,11 @@ public class LoginPanel
 				if (result.success)
 				{
 					// Save email and refresh token (NOT password) for next session
-					saveEmail(email);
+					configManager.setConfiguration(CONFIG_GROUP, CONFIG_KEY_EMAIL, email);
 					saveRefreshToken(apiClient.getRefreshToken());
 					// Wipe any password left over from the pre-refresh-token era
-					clearPassword();
-					onAuthenticationSuccess(result.message, true);
+					configManager.unsetConfiguration(CONFIG_GROUP, CONFIG_KEY_PASSWORD);
+					onAuthenticationSuccess(result.message);
 				}
 				else
 				{
@@ -423,22 +375,8 @@ public class LoginPanel
 	}
 
 	/**
-	 * Save email for next session
-	 */
-	private void saveEmail(String email)
-	{
-		configManager.setConfiguration(CONFIG_GROUP, CONFIG_KEY_EMAIL, email);
-	}
-
-	/**
 	 * Save refresh token for persistent login (replaces password storage)
 	 */
-	/** Wipe any password left over from the pre-refresh-token era. */
-	private void clearPassword()
-	{
-		configManager.unsetConfiguration(CONFIG_GROUP, CONFIG_KEY_PASSWORD);
-	}
-
 	private void saveRefreshToken(String refreshToken)
 	{
 		if (refreshToken != null && !refreshToken.isEmpty())
@@ -460,8 +398,17 @@ public class LoginPanel
 	 */
 	private void showLoginStatus(String message, boolean success)
 	{
-		loginStatusLabel.setText(message);
-		loginStatusLabel.setForeground(success ? COLOR_PROFIT_GREEN : COLOR_LOSS_RED);
+		setLoginStatusText(message, success ? COLOR_PROFIT_GREEN : COLOR_LOSS_RED);
+	}
+
+	/** Re-open the form after a sign-in attempt that went nowhere; callable from any thread. */
+	private void failDiscordLogin(String message)
+	{
+		SwingUtilities.invokeLater(() ->
+		{
+			setLoginButtonsEnabled(true);
+			showLoginStatus(message, false);
+		});
 	}
 
 	/**
@@ -489,16 +436,9 @@ public class LoginPanel
 		{
 			if (response == null)
 			{
-				SwingUtilities.invokeLater(() ->
-				{
-					setLoginButtonsEnabled(true);
-					showLoginStatus("Failed to start Discord login", false);
-				});
+				failDiscordLogin("Failed to start Discord login");
 				return;
 			}
-
-			// Store device code for polling
-			currentDeviceCode = response.getDeviceCode();
 
 			// Open browser with verification URL using RuneLite's LinkBrowser
 			// which properly handles sandboxed environments (Flatpak, etc.)
@@ -538,11 +478,7 @@ public class LoginPanel
 			if (attempts[0] > maxAttempts)
 			{
 				stopDeviceAuthPolling();
-				SwingUtilities.invokeLater(() ->
-				{
-					setLoginButtonsEnabled(true);
-					showLoginStatus("Discord login timed out", false);
-				});
+				failDiscordLogin("Discord login timed out");
 				return;
 			}
 
@@ -567,17 +503,13 @@ public class LoginPanel
 							saveRefreshToken(status.getRefreshToken());
 						}
 						SwingUtilities.invokeLater(() ->
-							onAuthenticationSuccess("Login successful!", true));
+							onAuthenticationSuccess("Login successful!"));
 						break;
 
 					case "expired":
 						// Device code expired
 						stopDeviceAuthPolling();
-						SwingUtilities.invokeLater(() ->
-						{
-							setLoginButtonsEnabled(true);
-							showLoginStatus("Discord login expired. Try again.", false);
-						});
+						failDiscordLogin("Discord login expired. Try again.");
 						break;
 
 					case "pending":
@@ -602,21 +534,16 @@ public class LoginPanel
 			deviceAuthPollTask.cancel(false);
 			deviceAuthPollTask = null;
 		}
-		currentDeviceCode = null;
 	}
 
 	/**
 	 * Handle successful authentication - notify plugin and transition to main panel.
-	 * @param successMessage message to display, or null to skip showing message
-	 * @param showDelay if true, show message briefly before transitioning
+	 * @param successMessage message to display, shown briefly before transitioning, or null to transition at once
 	 */
-	private void onAuthenticationSuccess(String successMessage, boolean showDelay)
+	private void onAuthenticationSuccess(String successMessage)
 	{
-		if (onAuthSuccess != null)
-		{
-			onAuthSuccess.run();
-		}
-		if (showDelay && successMessage != null)
+		onAuthSuccess.run();
+		if (successMessage != null)
 		{
 			showLoginStatus(successMessage, true);
 			Timer timer = new Timer(500, e ->

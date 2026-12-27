@@ -7,10 +7,6 @@ import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
@@ -44,15 +40,7 @@ public class TradeStationSlotPushService
 	private final Client client;
 	private final FlipSmartApiClient apiClient;
 	private final PlayerSession session;
-	/**
-	 * Rebuilt on demand rather than created once. The service is a singleton and RuneLite reuses
-	 * the plugin instance across disable/enable, so a scheduler terminated by {@link #shutdown()}
-	 * would otherwise stay terminated for the life of the client and every later GE event would
-	 * throw RejectedExecutionException.
-	 */
-	private ScheduledExecutorService scheduler; // NOPMD DoNotUseThreads - desktop plugin, not J2EE
-
-	private final AtomicReference<ScheduledFuture<?>> pending = new AtomicReference<>();
+	private final SnapshotPushScheduler scheduler = new SnapshotPushScheduler("flipsmart-trade-station-push", DEBOUNCE_MS);
 	private final AtomicReference<List<Object>> lastPushed = new AtomicReference<>();
 
 	@Inject
@@ -66,79 +54,15 @@ public class TradeStationSlotPushService
 		this.session = session;
 	}
 
-	/**
-	 * Schedule a debounced push. Safe to call from any thread, including the
-	 * client thread, because the actual GE-slot read is re-scheduled onto its
-	 * own executor and we don't touch the client API there — only the slot
-	 * snapshot the event handler captured.
-	 *
-	 * @param itemIds the snapshot of currently open slot item IDs at the time
-	 *                of the event; pass {@code null} to read from the client
-	 *                on the executor thread (only safe if called from the
-	 *                client thread originally).
-	 */
+	/** Schedule a debounced push of the open slot item IDs captured by the event handler. */
 	public void scheduleSnapshotPush(List<Integer> itemIds)
 	{
-		List<Integer> snapshot = itemIds != null ? itemIds : readCurrentSlotIds();
-		ScheduledFuture<?> existing = pending.get();
-		if (existing != null)
-		{
-			existing.cancel(false);
-		}
-		ScheduledFuture<?> next = scheduler().schedule(
-			() -> doPush(snapshot),
-			DEBOUNCE_MS,
-			TimeUnit.MILLISECONDS);
-		pending.set(next);
-	}
-
-	/**
-	 * Force an immediate push (no debounce). Intended for plugin shutdown so
-	 * the cache reflects the last-known state.
-	 */
-	public void pushNow(List<Integer> itemIds)
-	{
-		List<Integer> snapshot = itemIds != null ? itemIds : readCurrentSlotIds();
-		ScheduledFuture<?> existing = pending.getAndSet(null);
-		if (existing != null)
-		{
-			existing.cancel(false);
-		}
-		scheduler().execute(() -> doPush(snapshot)); // NOPMD DoNotUseThreads
-	}
-
-	/** The live scheduler, created on first use and replaced if a shutdown terminated it. */
-	private ScheduledExecutorService scheduler() // NOPMD DoNotUseThreads
-	{
-		synchronized (this)
-		{
-			if (scheduler == null || scheduler.isShutdown())
-			{
-				scheduler = Executors.newSingleThreadScheduledExecutor(r -> // NOPMD DoNotUseThreads
-				{
-					Thread t = new Thread(r, "flipsmart-trade-station-push"); // NOPMD DoNotUseThreads
-					t.setDaemon(true);
-					return t;
-				});
-			}
-			return scheduler;
-		}
+		scheduler.schedule(() -> doPush(itemIds));
 	}
 
 	public void shutdown()
 	{
-		ScheduledFuture<?> existing = pending.getAndSet(null);
-		if (existing != null)
-		{
-			existing.cancel(false);
-		}
-		synchronized (this)
-		{
-			if (scheduler != null)
-			{
-				scheduler.shutdownNow(); // NOPMD DoNotUseThreads
-			}
-		}
+		scheduler.shutdown();
 	}
 
 	/**
@@ -168,7 +92,7 @@ public class TradeStationSlotPushService
 		return new ArrayList<>(seen);
 	}
 
-	private void doPush(List<Integer> itemIds)
+	void doPush(List<Integer> itemIds)
 	{
 		String rsn = session.getRsnSafe().orElse(null);
 		if (rsn == null)
@@ -179,11 +103,8 @@ public class TradeStationSlotPushService
 		List<Object> pushKey = Arrays.asList(rsn, apiClient.currentEconomy(), itemIds);
 		if (pushKey.equals(lastPushed.get()))
 		{
-			if (log.isDebugEnabled())
-			{
-				log.debug("Skipping trade-station slot push: snapshot unchanged ({} items)",
-					itemIds.size());
-			}
+			log.debug("Skipping trade-station slot push: snapshot unchanged ({} items)",
+				itemIds.size());
 			return;
 		}
 		try
@@ -198,19 +119,13 @@ public class TradeStationSlotPushService
 				})
 				.exceptionally(e ->
 				{
-					if (log.isDebugEnabled())
-					{
-						log.debug("Trade-station slot push failed: {}", e.getMessage());
-					}
+					log.debug("Trade-station slot push failed: {}", e.getMessage());
 					return null;
 				});
 		}
 		catch (RuntimeException e)
 		{
-			if (log.isDebugEnabled())
-			{
-				log.debug("Trade-station slot push threw: {}", e.getMessage());
-			}
+			log.debug("Trade-station slot push threw: {}", e.getMessage());
 		}
 	}
 }

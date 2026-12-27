@@ -21,14 +21,8 @@ public final class ManualSellFocus
 	 * @param panelPrice              price the Active Flips card is showing, if any
 	 * @param sessionRecommendedPrice recommendation cached for this item, if any
 	 * @param averageBuyPrice         cost basis from the offer store; 0 when unknown
+	 * @param marketHigh              live instant-buy; lifts the basis fallback off breakeven
 	 */
-	public static Long resolveSellPrice(Long panelPrice, Long sessionRecommendedPrice,
-										   long averageBuyPrice)
-	{
-		return resolveSellPrice(panelPrice, sessionRecommendedPrice, averageBuyPrice, null);
-	}
-
-	/** As above; {@code marketHigh} (live instant-buy) lifts the basis fallback off breakeven. */
 	public static Long resolveSellPrice(Long panelPrice, Long sessionRecommendedPrice,
 										   long averageBuyPrice, Long marketHigh)
 	{

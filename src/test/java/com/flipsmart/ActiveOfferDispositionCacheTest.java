@@ -16,7 +16,6 @@ public class ActiveOfferDispositionCacheTest
 		ActiveOfferAdvisorService svc = new ActiveOfferAdvisorService();
 		OfferAdviceResponse resp = new OfferAdviceResponse();
 		resp.setAction(MOVE_PRICE_DOWN);
-		resp.setReason("Move down to 1050");
 		resp.setNewPrice(1050L);
 
 		svc.applyResponse(12345, resp);

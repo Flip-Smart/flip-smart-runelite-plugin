@@ -1323,9 +1323,9 @@ public class OfflineSyncPersistenceTest
 		service.syncOfflineFills();
 
 		// Live slot keeps its baseline (10 -> 20 is 10 more); the dead slot restarts at zero.
-		ledger.recordFill("Zezima", 555, 2, false, 10, 20, true);
+		ledger.recordFillGuarded("Zezima", 555, 2, false, 10, 20, true);
 		assertEquals(60, ledger.heldQuantity("Zezima", 555));
-		ledger.recordFill("Zezima", 555, 1, false, 60, 60, true);
+		ledger.recordFillGuarded("Zezima", 555, 1, false, 60, 60, true);
 		assertEquals(0, ledger.heldQuantity("Zezima", 555));
 		assertEquals(2, (int) ledger.peekRoundTripId("Zezima", 555));
 	}
@@ -1335,8 +1335,8 @@ public class OfflineSyncPersistenceTest
 	{
 		when(session.getRsn()).thenReturn("Zezima");
 		when(session.isOfflineSyncCompleted()).thenReturn(false);
-		ledger.recordFill("Zezima", 555, 0, true, 150, 150, true);
-		ledger.recordFill("Zezima", 555, 1, false, filled, filled, state != OfferState.PARTIAL_FILL);
+		ledger.recordFillGuarded("Zezima", 555, 0, true, 150, 150, true);
+		ledger.recordFillGuarded("Zezima", 555, 1, false, filled, filled, state != OfferState.PARTIAL_FILL);
 		configStore.put("roundTripLedger_Zezima", new Gson().toJson(ledger.export("Zezima")));
 		ledger.clear();
 		OfferRecord sell = OfferRecord.newOffer(7L, 1, 555, "i555", false, 100, 100, 1000L)

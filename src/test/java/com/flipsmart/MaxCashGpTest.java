@@ -63,14 +63,10 @@ public class MaxCashGpTest
 			+ "\"total_cost\":2100000000000}";
 		FlipRecommendation rec = gson.fromJson(json, FlipRecommendation.class);
 
-		assertEquals(SELL_3_1B, rec.getInstantBuyPrice());
-		assertEquals(PRICE_3B, rec.getInstantSellPrice());
 		assertEquals(PRICE_3B, rec.getRecommendedBuyPrice());
 		assertEquals(SELL_3_1B, rec.getRecommendedSellPrice());
 		assertEquals(100_000_000L, rec.getMargin());
-		assertEquals(3_005_000_000L, rec.getBreakevenSellPrice());
 		assertEquals(66_500_000_000L, rec.getPotentialProfit());
-		assertEquals(TOTAL_2_1T, rec.getTotalCost());
 	}
 
 	@Test
@@ -89,7 +85,6 @@ public class MaxCashGpTest
 			FlipAnalysis.class);
 		assertEquals(Long.valueOf(SELL_3_1B), analysis.getCurrentPrices().getHigh());
 		assertEquals(Long.valueOf(PRICE_3B), analysis.getCurrentPrices().getLow());
-		assertEquals(Long.valueOf(3_050_000_000L), analysis.getHistoricalData().getAvgPrice());
 
 		FavoriteItem fav = gson.fromJson(
 			"{\"buy_price\":3000000000,\"sell_price\":3100000000,\"margin\":95000000,\"profit\":66500000000}",
@@ -136,7 +131,6 @@ public class MaxCashGpTest
 			"{\"recommended_buy_price\":3000000000,\"recommended_sell_price\":3100000000,"
 				+ "\"listing_sell_price\":3050000000,\"scenario\":\"B\",\"scenario_b_mid\":3040000000}",
 			PriceTargetResponse.class);
-		assertEquals(PRICE_3B, target.getRecommendedBuyPrice());
 		assertEquals(Long.valueOf(3_050_000_000L), target.getListingSellPrice());
 		assertEquals(Long.valueOf(3_040_000_000L), target.getScenarioBMid());
 
@@ -149,8 +143,8 @@ public class MaxCashGpTest
 		assertEquals(1000L, legacy.getBuyPrice());
 		assertEquals(Long.valueOf(1050L), legacy.getScenarioBMid());
 
-		JsonObject body = FlipSmartApiClient.buildReadjustmentBody(
-			"B", 1, PRICE_3B, QTY_700, QTY_700, TOTAL_2_1T, SELL_3_1B, SELL_3_1B, 3_040_000_000L, 7L);
+		JsonObject body = com.flipsmart.api.ApiHttpTransport.snakeCase(new com.google.gson.Gson()).toJsonTree(new com.flipsmart.api.dto.Dtos.ReadjustmentRequest(
+			"B", 1, PRICE_3B, QTY_700, QTY_700, TOTAL_2_1T, SELL_3_1B, SELL_3_1B, 3_040_000_000L, 7L)).getAsJsonObject();
 		assertEquals(PRICE_3B, body.get("buy_price").getAsLong());
 		assertEquals(SELL_3_1B, body.get("original_target").getAsLong());
 		assertEquals(TOTAL_2_1T, body.get("realized_profit").getAsLong());
@@ -279,7 +273,7 @@ public class MaxCashGpTest
 		OfferRecord buy = OfferRecord.newOffer(1L, 0, ITEM, "Whip", true, QTY_700, PRICE_3B, 1L)
 			.withFill(QTY_700, PRICE_3B * QTY_700, OfferState.FILLED, 2L);
 		assertEquals(Long.valueOf(PRICE_3B), BuyPriceLookup.findAverageBuyPriceWithFallback(
-			null, null, Collections.singletonList(buy), ITEM));
+			null, null, Collections.singletonList(buy), ITEM, 0));
 	}
 
 	// ---- text parsing ----

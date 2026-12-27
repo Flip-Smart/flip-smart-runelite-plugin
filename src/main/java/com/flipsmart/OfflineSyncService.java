@@ -3,7 +3,6 @@ package com.flipsmart;
 import com.flipsmart.domain.offer.OfferRecord;
 import com.flipsmart.domain.offer.OfferSignal;
 import com.flipsmart.domain.offer.OfferState;
-import com.flipsmart.trading.OfferEventMapper;
 import com.flipsmart.trading.OfferReconciler;
 import com.flipsmart.trading.OfferStore;
 import com.flipsmart.trading.RoundTripLedger;
@@ -38,7 +37,6 @@ import net.runelite.client.game.ItemManager;
 @Singleton
 public class OfflineSyncService
 {
-	private static final int INVENTORY_CONTAINER_ID = 93;
 	private static final String CONFIG_GROUP = "flipsmart";
 	private static final String UNKNOWN_RSN_FALLBACK = "unknown";
 	private static final String PERSISTED_OFFERS_KEY_PREFIX = "persistedOffers_";
@@ -156,8 +154,7 @@ public class OfflineSyncService
 
 	private Set<Integer> loadPersistedFlipFinderSourced()
 	{
-		String key = key(FLIP_FINDER_SOURCED_KEY_PREFIX, session.getRsn() == null || session.getRsn().isEmpty()
-			? UNKNOWN_RSN_FALLBACK : session.getRsn());
+		String key = sessionKey(FLIP_FINDER_SOURCED_KEY_PREFIX);
 		try
 		{
 			String json = configManager.getConfiguration(CONFIG_GROUP, key);
@@ -646,7 +643,7 @@ public class OfflineSyncService
 			}
 			int itemId = offer.getItemId();
 			String itemName = itemManager != null ? itemManager.getItemComposition(itemId).getName() : "";
-			signals.add(OfferEventMapper.toSignal(
+			signals.add(new OfferSignal(
 				slot,
 				offer.getState(),
 				itemId,
@@ -738,7 +735,7 @@ public class OfflineSyncService
 		// Restore original timestamps on still-live offers whose persisted record is older.
 		for (OfferRecord reattached : plan.reattached)
 		{
-			OfferRecord live = findLiveRecordForSlot(reattached.getSlot(), currentOffers);
+			OfferRecord live = currentOffers.get(reattached.getSlot());
 			if (live != null)
 			{
 				restoreTimestampIfOlder(live, reattached);
@@ -826,15 +823,6 @@ public class OfflineSyncService
 			}
 		}
 		offerStore.importRecords(new ArrayList<>(byId.values()));
-	}
-
-	private OfferRecord findLiveRecordForSlot(Integer slot, Map<Integer, OfferRecord> currentOffers)
-	{
-		if (slot == null)
-		{
-			return null;
-		}
-		return currentOffers.get(slot);
 	}
 
 	/**
@@ -1057,8 +1045,13 @@ public class OfflineSyncService
 
 	public String getPersistedOffersKey()
 	{
-		return key(PERSISTED_OFFERS_KEY_PREFIX, session.getRsn() == null || session.getRsn().isEmpty()
-			? UNKNOWN_RSN_FALLBACK : session.getRsn());
+		return sessionKey(PERSISTED_OFFERS_KEY_PREFIX);
+	}
+
+	private String sessionKey(String prefix)
+	{
+		String rsn = session.getRsn();
+		return key(prefix, rsn == null || rsn.isEmpty() ? UNKNOWN_RSN_FALLBACK : rsn);
 	}
 
 	private String key(String prefix, String rsn)

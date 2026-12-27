@@ -2,6 +2,7 @@ package com.flipsmart.plugin;
 
 import com.flipsmart.AutoRecommendService;
 import com.flipsmart.BankSnapshotService;
+import com.flipsmart.FlipFinderPanel;
 import com.flipsmart.FlipSmartConfig;
 import com.flipsmart.FlipSmartPlugin;
 import com.flipsmart.GEHistoryService;
@@ -11,6 +12,7 @@ import com.flipsmart.OfflineSyncService;
 import com.flipsmart.PlayerSession;
 import com.flipsmart.recommend.ActionDecision;
 import com.flipsmart.recommend.ActionStep;
+import com.flipsmart.exit.ExitTradesController;
 import com.flipsmart.trading.OfferStore;
 import lombok.RequiredArgsConstructor;
 
@@ -74,35 +76,38 @@ public class EventRouter
 			return;
 		}
 
-		if ("showFlipFinder".equals(configChanged.getKey()))
+		FlipFinderPanel panel = plugin.getFlipFinderPanel();
+		switch (configChanged.getKey())
 		{
-			// Add/remove the sidebar panel live so the toggle takes effect without a
-			// plugin or client restart.
-			if (config.showFlipFinder())
-			{
-				plugin.showFlipFinderPanel();
-			}
-			else
-			{
-				plugin.hideFlipFinderPanel();
-			}
-		}
-
-		if ("enableAutoRecommend".equals(configChanged.getKey()) && plugin.getFlipFinderPanel() != null)
-		{
-			plugin.getFlipFinderPanel().setAutoRecommendVisible(config.enableAutoRecommend());
-		}
-
-		if ("f2pMode".equals(configChanged.getKey()) && plugin.getFlipFinderPanel() != null)
-		{
-			plugin.getFlipFinderPanel().refresh();
-		}
-
-		if (("cashstackOverrideEnabled".equals(configChanged.getKey())
-			|| "cashstackOverrideAmount".equals(configChanged.getKey())) && plugin.getFlipFinderPanel() != null)
-		{
-			plugin.getFlipFinderPanel().updateCashstackOverrideIndicator();
-			plugin.getFlipFinderPanel().refresh();
+			case "showFlipFinder":
+				// Add/remove the sidebar panel live so the toggle takes effect without a
+				// plugin or client restart.
+				if (config.showFlipFinder())
+				{
+					plugin.showFlipFinderPanel();
+				}
+				else
+				{
+					plugin.hideFlipFinderPanel();
+				}
+				break;
+			case "enableAutoRecommend":
+				if (panel != null)
+				{
+					panel.setAutoRecommendVisible(config.enableAutoRecommend());
+				}
+				break;
+			case "cashstackOverrideEnabled":
+			case "cashstackOverrideAmount":
+			case "f2pMode":
+				if (panel != null)
+				{
+					panel.updateCashstackOverrideIndicator();
+					panel.refresh();
+				}
+				break;
+			default:
+				break;
 		}
 	}
 
@@ -188,49 +193,44 @@ public class EventRouter
 			return;
 		}
 
-		if (geOfferDescriptionService != null)
-		{
-			geOfferDescriptionService.onSetupBuildScriptPostFired();
-		}
+		geOfferDescriptionService.onSetupBuildScriptPostFired();
 
 		int openItemId = client.getVarpValue(VarPlayerID.TRADINGPOST_SEARCH);
 
 		// Lock the recommendation as soon as the setup panel builds — the selected
 		// item if one is already chosen, otherwise the focused recommendation, so a
 		// refresh can't swap it during the empty-open to search window.
-		if (plugin.getAutoRecommendService() != null)
+		AutoRecommendService auto = plugin.getAutoRecommendService();
+		if (auto != null)
 		{
-			plugin.getAutoRecommendService().acquireOfferLockForOpenSetup(openItemId, plugin.getFocusedFlipItemId());
-		}
-
-		int offerType = client.getVarbitValue(VarbitID.GE_NEWOFFER_TYPE);
-		if (offerType != 1)
-		{
-			if (openItemId > 0 && plugin.getAutoRecommendService() != null)
-			{
-				plugin.getAutoRecommendService().overrideFocusForBuy(openItemId);
-			}
-			return;
+			auto.acquireOfferLockForOpenSetup(openItemId, plugin.getFocusedFlipItemId());
 		}
 
 		if (openItemId <= 0)
 		{
 			return;
 		}
+		if (client.getVarbitValue(VarbitID.GE_NEWOFFER_TYPE) != 1)
+		{
+			if (auto != null)
+			{
+				auto.overrideFocusForBuy(openItemId);
+			}
+			return;
+		}
 
 		// During queue-driven Exit Trades (breakeven/instant), the flow owns the focus. Scope the
 		// prompt to the item actually on the sell screen so working slots out of order never shows a
 		// stale queue-pointer item. REGULAR sell-only mode falls through to the normal sell flow.
-		if (plugin.getExitTradesController() != null && plugin.getExitTradesController().ownsOverlay())
+		ExitTradesController exitTrades = plugin.getExitTradesController();
+		if (exitTrades != null && exitTrades.ownsOverlay())
 		{
-			plugin.getExitTradesController().onSellScreenOpened(openItemId);
-			plugin.maybeRecalc12hSellPrice(openItemId);
-			plugin.maybeSuggestV9FirstListing(openItemId);
-			plugin.maybeAdvanceV9Ladder(openItemId);
-			return;
+			exitTrades.onSellScreenOpened(openItemId);
 		}
-
-		grandExchangeTracker.autoFocusOnActiveFlip(openItemId);
+		else
+		{
+			grandExchangeTracker.autoFocusOnActiveFlip(openItemId);
+		}
 		plugin.maybeRecalc12hSellPrice(openItemId);
 		plugin.maybeSuggestV9FirstListing(openItemId);
 		plugin.maybeAdvanceV9Ladder(openItemId);
@@ -238,10 +238,7 @@ public class EventRouter
 
 	public void onGrandExchangeOfferChanged(GrandExchangeOfferChanged offerEvent)
 	{
-		if (geOfferDescriptionService != null)
-		{
-			geOfferDescriptionService.recordBuyLimitWindow(offerEvent.getOffer());
-		}
+		geOfferDescriptionService.recordBuyLimitWindow(offerEvent.getOffer());
 		// Delegated back to the plugin: the body builds GrandExchangeTracker.OfferContext,
 		// a package-private nested type, so it stays in the com.flipsmart package.
 		plugin.onGrandExchangeOfferChangedHandler(offerEvent);
@@ -258,7 +255,7 @@ public class EventRouter
 		{
 			geHistoryService.onHistoryWidgetLoaded();
 		}
-		if (event.getGroupId() == InterfaceID.GE_OFFERS && geOfferDescriptionService != null)
+		if (event.getGroupId() == InterfaceID.GE_OFFERS)
 		{
 			geOfferDescriptionService.onGeOffersWidgetLoaded();
 		}
@@ -266,26 +263,17 @@ public class EventRouter
 
 	public void onScriptCallbackEvent(ScriptCallbackEvent event)
 	{
-		if (geOfferDescriptionService != null)
-		{
-			geOfferDescriptionService.onScriptCallbackEvent(event);
-		}
+		geOfferDescriptionService.onScriptCallbackEvent(event);
 	}
 
 	public void onBeforeRender(BeforeRender event)
 	{
-		if (geOfferDescriptionService != null)
-		{
-			geOfferDescriptionService.onBeforeRender(event);
-		}
+		geOfferDescriptionService.onBeforeRender(event);
 	}
 
 	public void onMenuOptionClicked(MenuOptionClicked event)
 	{
-		if (geOfferDescriptionService != null)
-		{
-			geOfferDescriptionService.onMenuOptionClicked(event);
-		}
+		geOfferDescriptionService.onMenuOptionClicked(event);
 	}
 
 	public void onPostMenuSort(PostMenuSort event)

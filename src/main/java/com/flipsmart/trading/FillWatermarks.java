@@ -3,6 +3,7 @@ package com.flipsmart.trading;
 import com.flipsmart.domain.offer.OfferRecord;
 import java.util.HashMap;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Highest cumulative fill ever observed for each order.
@@ -20,16 +21,11 @@ import java.util.Map;
 public final class FillWatermarks
 {
 	/** What one observation newly revealed. Zero on a replay or a stale snapshot. */
+	@RequiredArgsConstructor
 	public static final class Delta
 	{
 		public final int quantity;
 		public final long spent;
-
-		Delta(int quantity, long spent)
-		{
-			this.quantity = quantity;
-			this.spent = spent;
-		}
 	}
 
 	private static final int FILLED = 0;
@@ -153,16 +149,8 @@ public final class FillWatermarks
 				restoreGeneration(entry.getKey(), incoming[FILLED]);
 				continue;
 			}
-			long[] current = marks.get(entry.getKey());
-			if (current == null)
-			{
-				marks.put(entry.getKey(), new long[]{incoming[FILLED], incoming[SPENT]});
-				continue;
-			}
-			marks.put(entry.getKey(), new long[]{
-				Math.max(current[FILLED], incoming[FILLED]),
-				Math.max(current[SPENT], incoming[SPENT])
-			});
+			marks.merge(entry.getKey(), new long[]{incoming[FILLED], incoming[SPENT]}, (current, added) ->
+				new long[]{Math.max(current[FILLED], added[FILLED]), Math.max(current[SPENT], added[SPENT])});
 		}
 	}
 
