@@ -2,6 +2,7 @@ package com.flipsmart.plugin;
 
 import java.util.function.BiConsumer;
 import java.util.function.LongSupplier;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Coalesces event-driven panel refresh requests so a burst of GE offer events
@@ -14,6 +15,7 @@ import java.util.function.LongSupplier;
  *
  * Manual and timer-driven refreshes call the panel directly and bypass this.
  */
+@RequiredArgsConstructor
 public class PanelRefreshCoalescer
 {
 	public static final int QUIET_WINDOW_MS = 5_000;
@@ -34,15 +36,6 @@ public class PanelRefreshCoalescer
 	// The quiet window for the pending cycle. The fastest request in a cycle wins, so a
 	// completed-flip refresh riding an open offer-event window still fires promptly.
 	private int quietWindowMs = QUIET_WINDOW_MS;
-
-	public PanelRefreshCoalescer(BiConsumer<Integer, Runnable> oneShotScheduler, LongSupplier clock,
-		Runnable fullRefresh, Runnable activeFlipsRefresh)
-	{
-		this.oneShotScheduler = oneShotScheduler;
-		this.clock = clock;
-		this.fullRefresh = fullRefresh;
-		this.activeFlipsRefresh = activeFlipsRefresh;
-	}
 
 	/** Request a refresh when the current window closes, opening one if needed. */
 	public void request(boolean full)

@@ -29,7 +29,7 @@ public class MarketDataClearCacheTest
 	public void clearCacheDropsWikiPricesAndAllowsAnImmediateRefetch()
 	{
 		ApiHttpTransport transport = mock(ApiHttpTransport.class);
-		when(transport.getGson()).thenReturn(new Gson());
+		when(transport.getGson()).thenReturn(ApiHttpTransport.snakeCase(new Gson()));
 		when(transport.getApiUrl()).thenReturn("http://localhost");
 		when(transport.executeAuthenticatedAsync(any(), any(), any())).thenReturn(new CompletableFuture<>());
 		MarketDataEndpoints market = new MarketDataEndpoints(transport);
@@ -49,7 +49,7 @@ public class MarketDataClearCacheTest
 	public void wikiPricesStillInFlightFromThePreviousEconomyAreDiscarded()
 	{
 		ApiHttpTransport transport = mock(ApiHttpTransport.class);
-		when(transport.getGson()).thenReturn(new Gson());
+		when(transport.getGson()).thenReturn(ApiHttpTransport.snakeCase(new Gson()));
 		when(transport.getApiUrl()).thenReturn("http://localhost");
 		when(transport.executeAuthenticatedAsync(any(), any(), any())).thenReturn(new CompletableFuture<>());
 		MarketDataEndpoints market = new MarketDataEndpoints(transport);

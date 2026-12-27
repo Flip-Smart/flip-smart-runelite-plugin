@@ -18,6 +18,7 @@ import java.util.function.IntToLongFunction;
 import java.util.function.IntUnaryOperator;
 import java.util.function.Supplier;
 import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 
@@ -26,6 +27,7 @@ import lombok.extern.slf4j.Slf4j;
  * unwinds one slot at a time. Re-targets the existing sell-prompt system; never drives the GE.
  */
 @Slf4j
+@RequiredArgsConstructor
 public final class ExitTradesController
 {
 	private static final int GE_SLOTS = 8;
@@ -64,15 +66,6 @@ public final class ExitTradesController
 	private volatile ExitTradesMode mode;
 	private volatile boolean modifyingActiveOffer;
 	private final List<ExitSlotTarget> targets = new ArrayList<>();
-
-	public ExitTradesController(OfferStore offerStore)
-	{
-		this.offerStore = offerStore;
-	}
-
-
-
-
 
 	public void start(ExitTradesMode mode)
 	{

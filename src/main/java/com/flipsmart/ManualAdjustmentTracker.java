@@ -14,6 +14,7 @@ import java.util.function.IntConsumer;
 import java.util.function.IntPredicate;
 import java.util.function.ObjIntConsumer;
 import java.util.function.Supplier;
+import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 
@@ -27,6 +28,7 @@ import lombok.extern.slf4j.Slf4j;
  * recommendation data), manual mode calls the backend API for adjustment recommendations.</p>
  */
 @Slf4j
+@RequiredArgsConstructor
 public class ManualAdjustmentTracker
 {
 	/**
@@ -102,20 +104,6 @@ public class ManualAdjustmentTracker
 	private volatile Supplier<String> rsnSupplier;
 	@Setter
 	private volatile IntPredicate v9OwnsSell;
-
-	public ManualAdjustmentTracker(FlipSmartApiClient apiClient, FlipSmartConfig config, OfferStore offerStore)
-	{
-		this.apiClient = apiClient;
-		this.config = config;
-		this.offerStore = offerStore;
-	}
-
-
-
-
-
-
-
 
 	/**
 	 * Schedule an adjustment timer for a manual buy offer.

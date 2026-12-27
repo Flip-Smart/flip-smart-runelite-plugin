@@ -31,7 +31,7 @@ public class ActiveFlipDismissRequestTest
 	{
 		transport = mock(ApiHttpTransport.class);
 		when(transport.getApiUrl()).thenReturn("http://api");
-		when(transport.getGson()).thenReturn(new Gson());
+		when(transport.getGson()).thenReturn(ApiHttpTransport.snakeCase(new Gson()));
 		when(transport.executeAuthenticatedAsync(any(Request.Builder.class), any(java.util.function.Function.class)))
 			.thenReturn(CompletableFuture.completedFuture(true));
 		endpoints = new ActiveFlipEndpoints(transport);

@@ -1,4 +1,5 @@
 package com.flipsmart;
+
 import com.flipsmart.api.dto.Dtos.WikiPrice;
 import com.flipsmart.domain.offer.OfferRecord;
 import com.flipsmart.api.dto.Dtos.OfferAdviceResponse;
@@ -10,6 +11,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 
 public class ActiveOfferAdvisorService
 {
@@ -19,18 +21,12 @@ public class ActiveOfferAdvisorService
 	 * margin (for consecutive-decrease detection) and the joint reduction budget.
 	 */
 	@Getter
+	@RequiredArgsConstructor
 	public static final class CourierState
 	{
 		private final Long previousPositionMargin;
 		private final int consecutiveMarginDecreases;
 		private final double cumulativeMarginReductionPct;
-
-		public CourierState(Long previousPositionMargin, int consecutiveMarginDecreases, double cumulativeMarginReductionPct)
-		{
-			this.previousPositionMargin = previousPositionMargin;
-			this.consecutiveMarginDecreases = consecutiveMarginDecreases;
-			this.cumulativeMarginReductionPct = cumulativeMarginReductionPct;
-		}
 
 		static final CourierState EMPTY = new CourierState(null, 0, 0.0);
 	}

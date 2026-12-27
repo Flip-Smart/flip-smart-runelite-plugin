@@ -1,5 +1,6 @@
 package com.flipsmart.api;
 
+import com.google.gson.FieldNamingPolicy;
 import com.flipsmart.FlipSmartConfig;
 import com.flipsmart.api.dto.Dtos.AuthResult;
 import com.flipsmart.api.dto.Dtos.DeviceAuthResponse;
@@ -14,7 +15,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import lombok.AccessLevel;
 import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.Call;
@@ -35,6 +38,7 @@ import okhttp3.Response;
  * through this class.
  */
 @Slf4j
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class ApiHttpTransport
 {
 	public static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
@@ -94,12 +98,10 @@ public class ApiHttpTransport
 		this(httpClient, gson, config, new ApiBackoffGate());
 	}
 
-	ApiHttpTransport(OkHttpClient httpClient, Gson gson, FlipSmartConfig config, ApiBackoffGate backoffGate)
+	/** The API speaks snake_case, so DTO fields only need an annotation when the names really differ. */
+	public static Gson snakeCase(Gson gson)
 	{
-		this.httpClient = httpClient;
-		this.gson = gson;
-		this.config = config;
-		this.backoffGate = backoffGate;
+		return gson.newBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES).create();
 	}
 
 	/**

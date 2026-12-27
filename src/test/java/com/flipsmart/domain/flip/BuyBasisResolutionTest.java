@@ -44,7 +44,7 @@ public class BuyBasisResolutionTest
 	{
 		return OfferRecord.newOffer(activityMillis, 0, BRACELET, BRACELET_NAME, true, 1, listedPrice, 0L)
 			.withCreatedAtMillis(activityMillis)
-			.withActivityAtMillis(activityMillis);
+			.withLastActivityAtMillis(activityMillis);
 	}
 
 	@Test

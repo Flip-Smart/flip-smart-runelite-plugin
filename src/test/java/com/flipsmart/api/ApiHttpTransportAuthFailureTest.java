@@ -34,7 +34,7 @@ public class ApiHttpTransportAuthFailureTest
 		call = mock(Call.class);
 		when(httpClient.newCall(any(Request.class))).thenReturn(call);
 		// Mocked config returns null email/password, so password login always fails validation.
-		transport = new ApiHttpTransport(httpClient, new Gson(), mock(FlipSmartConfig.class));
+		transport = new ApiHttpTransport(httpClient, ApiHttpTransport.snakeCase(new Gson()), mock(FlipSmartConfig.class));
 	}
 
 	private static Request.Builder authRequest()

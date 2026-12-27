@@ -2,6 +2,7 @@ package com.flipsmart.api;
 
 import java.util.Random;
 import java.util.function.LongSupplier;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Shared cooldown gate that suppresses API requests while the backend is failing.
@@ -10,6 +11,7 @@ import java.util.function.LongSupplier;
  * transport consults the same instance, so all timers and event-driven polls
  * back off together instead of piling onto a struggling backend.
  */
+@RequiredArgsConstructor
 class ApiBackoffGate
 {
 	static final long BASE_COOLDOWN_MS = 5_000L;
@@ -27,12 +29,6 @@ class ApiBackoffGate
 	ApiBackoffGate()
 	{
 		this(new Random(), System::currentTimeMillis);
-	}
-
-	ApiBackoffGate(Random random, LongSupplier clock)
-	{
-		this.random = random;
-		this.clock = clock;
 	}
 
 	boolean allowRequest()

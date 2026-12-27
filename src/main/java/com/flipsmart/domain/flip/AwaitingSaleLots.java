@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Derives awaiting-sale lots: items held in inventory that we bought via a flip and have not yet
@@ -24,19 +25,13 @@ public final class AwaitingSaleLots
     }
 
     /** Buy cost basis for an item, from its store buy record. */
+    @RequiredArgsConstructor
     public static final class BuyBasis
     {
         public final String itemName;
         public final long avgBuyPrice;
         /** ISO-8601 time of that buy; null when unknown. Time-scopes the card's realized P&L. */
         public final String firstBuyTimeIso;
-
-        public BuyBasis(String itemName, long avgBuyPrice, String firstBuyTimeIso)
-        {
-            this.itemName = itemName;
-            this.avgBuyPrice = avgBuyPrice;
-            this.firstBuyTimeIso = firstBuyTimeIso;
-        }
     }
 
     /**

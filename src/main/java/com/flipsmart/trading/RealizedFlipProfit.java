@@ -3,6 +3,8 @@ package com.flipsmart.trading;
 import com.flipsmart.domain.offer.OfferRecord;
 import com.flipsmart.util.GeTax;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Realized profit on the units of an active flip that have actually sold, computed
@@ -10,20 +12,13 @@ import java.util.List;
  */
 public final class RealizedFlipProfit
 {
+	@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 	public static final class Result
 	{
 		public final int soldQuantity;
 		public final long grossProceeds;
 		public final long taxTotal;
 		public final long netProfit;
-
-		Result(int soldQuantity, long grossProceeds, long taxTotal, long netProfit)
-		{
-			this.soldQuantity = soldQuantity;
-			this.grossProceeds = grossProceeds;
-			this.taxTotal = taxTotal;
-			this.netProfit = netProfit;
-		}
 	}
 
 	private RealizedFlipProfit()

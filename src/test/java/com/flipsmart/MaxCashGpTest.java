@@ -1,5 +1,6 @@
 package com.flipsmart;
 
+import com.flipsmart.api.ApiHttpTransport;
 import com.flipsmart.api.dto.Dtos.FavoriteItem;
 import com.flipsmart.api.dto.Dtos.FlipAdjustmentResponse;
 import com.flipsmart.api.dto.Dtos.FlipFinderResponse;
@@ -47,7 +48,8 @@ public class MaxCashGpTest
 	private static final int ITEM = 4151;
 	private static final int TAX_CAP = 5_000_000;
 
-	private final Gson gson = new Gson();
+	private final Gson gson = ApiHttpTransport.snakeCase(new Gson());
+	private final Gson localGson = new Gson();
 
 	// ---- DTO parse: an int field would throw JsonSyntaxException and drop the whole response ----
 
@@ -142,7 +144,7 @@ public class MaxCashGpTest
 			"{\"action\":\"relist\",\"listing_price\":3020000000}", ReadjustmentResponse.class);
 		assertEquals(Long.valueOf(3_020_000_000L), readjust.getListingPrice());
 
-		V9FlipState legacy = gson.fromJson(
+		V9FlipState legacy = localGson.fromJson(
 			"{\"itemId\":4151,\"buyPrice\":1000,\"originalTarget\":1100,\"scenarioBMid\":1050}", V9FlipState.class);
 		assertEquals(1000L, legacy.getBuyPrice());
 		assertEquals(Long.valueOf(1050L), legacy.getScenarioBMid());
@@ -162,14 +164,14 @@ public class MaxCashGpTest
 		String legacyOffers = "[{\"offerId\":7,\"slot\":2,\"itemId\":4151,\"itemName\":\"Whip\",\"buy\":true,"
 			+ "\"totalQuantity\":10,\"price\":2000000000,\"filledQuantity\":10,\"spent\":20000000000,"
 			+ "\"state\":\"FILLED\",\"createdAtMillis\":1,\"completedAtMillis\":2,\"lastActivityAtMillis\":2}]";
-		List<OfferRecord> records = gson.fromJson(legacyOffers, new TypeToken<List<OfferRecord>>() { }.getType());
+		List<OfferRecord> records = localGson.fromJson(legacyOffers, new TypeToken<List<OfferRecord>>() { }.getType());
 		assertEquals(2_000_000_000L, records.get(0).getPrice());
 		assertEquals(20_000_000_000L, records.get(0).getSpent());
 
 		String legacyAuto = "{\"active\":true,\"currentIndex\":0,\"savedAtMillis\":5,"
 			+ "\"queue\":[{\"item_id\":4151,\"recommended_buy_price\":1500000,\"recommended_sell_price\":1600000}],"
 			+ "\"buyPrices\":{\"4151\":1500000}}";
-		AutoRecommendService.PersistedState state = gson.fromJson(legacyAuto, AutoRecommendService.PersistedState.class);
+		AutoRecommendService.PersistedState state = localGson.fromJson(legacyAuto, AutoRecommendService.PersistedState.class);
 		assertEquals(1_500_000L, state.queue.get(0).getRecommendedBuyPrice());
 		assertEquals(Long.valueOf(1_500_000L), state.buyPrices.get(4151));
 	}

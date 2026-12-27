@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.function.Supplier;
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Single recording point for GE transactions, driven by OfferEvents from OfferStore.
@@ -22,6 +23,7 @@ import javax.inject.Singleton;
  * bounded client-side guard to suppress immediate duplicate sends within one session.
  */
 @Singleton
+@RequiredArgsConstructor
 public final class TransactionLogger
 {
     public enum Type { PLACE, FILL }
@@ -56,15 +58,6 @@ public final class TransactionLogger
     public TransactionLogger(FlipSmartApiClient apiClient, PlayerSession session, RoundTripLedger roundTripLedger)
     {
         this(apiClient, session, session::getRsnSafe, roundTripLedger);
-    }
-
-    public TransactionLogger(FlipSmartApiClient apiClient, PlayerSession session,
-                             Supplier<Optional<String>> rsnSupplier, RoundTripLedger roundTripLedger)
-    {
-        this.apiClient = apiClient;
-        this.session = session;
-        this.rsnSupplier = rsnSupplier;
-        this.roundTripLedger = roundTripLedger;
     }
 
     public void setOnSellRecorded(Runnable callback)

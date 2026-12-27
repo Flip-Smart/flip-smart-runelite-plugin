@@ -1,8 +1,10 @@
 package com.flipsmart.domain.offer;
 
+import lombok.RequiredArgsConstructor;
 import net.runelite.api.GrandExchangeOfferState;
 
 /** A GrandExchangeOfferChanged event reduced to the fields the state machine needs. */
+@RequiredArgsConstructor
 public final class OfferSignal
 {
     public final int slot;
@@ -13,19 +15,6 @@ public final class OfferSignal
     public final long price;
     public final int quantitySold;   // cumulative, as reported by the client
     public final long spent;         // cumulative, as reported by the client
-
-    public OfferSignal(int slot, GrandExchangeOfferState geState, int itemId, String itemName,
-                       int totalQuantity, long price, int quantitySold, long spent)
-    {
-        this.slot = slot;
-        this.geState = geState;
-        this.itemId = itemId;
-        this.itemName = itemName;
-        this.totalQuantity = totalQuantity;
-        this.price = price;
-        this.quantitySold = quantitySold;
-        this.spent = spent;
-    }
 
     public boolean isBuy()
     {

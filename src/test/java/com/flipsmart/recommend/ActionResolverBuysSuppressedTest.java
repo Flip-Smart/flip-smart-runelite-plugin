@@ -20,7 +20,7 @@ public class ActionResolverBuysSuppressedTest
 		ResolverInput in = ResolverInput.builder()
 			.slotLimit(8)
 			.filledSlotCount(1)
-			.surfaceableBuy(true, 999) // a buy is available...
+			.surfaceableBuyItemId(999) // a buy is available...
 			.nowMillis(100L)
 			.buysSuppressed(true)      // ...but sell-only mode suppresses it
 			.completedAwaitingCollection(Collections.singletonList(completedSell))
@@ -37,7 +37,7 @@ public class ActionResolverBuysSuppressedTest
 		ResolverInput in = ResolverInput.builder()
 			.slotLimit(8)
 			.filledSlotCount(1)
-			.surfaceableBuy(true, 999)
+			.surfaceableBuyItemId(999)
 			.nowMillis(100L)
 			.buysSuppressed(false)
 			.build();

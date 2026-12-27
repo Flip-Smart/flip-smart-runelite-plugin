@@ -1,4 +1,5 @@
 package com.flipsmart;
+import com.flipsmart.api.ApiHttpTransport;
 import com.flipsmart.domain.offer.OfferAction;
 import com.flipsmart.api.dto.Dtos.OfferAdviceResponse;
 
@@ -9,7 +10,7 @@ import static org.junit.Assert.assertNull;
 
 public class OfferAdviceResponseTest
 {
-	private final Gson gson = new Gson();
+	private final Gson gson = ApiHttpTransport.snakeCase(new Gson());
 
 	@Test
 	public void deserializesMoveDownResponse()

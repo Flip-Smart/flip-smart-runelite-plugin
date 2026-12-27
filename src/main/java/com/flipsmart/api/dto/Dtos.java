@@ -10,10 +10,12 @@ import com.google.gson.annotations.SerializedName;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 
 /**
@@ -37,59 +39,41 @@ public final class Dtos
 	@Data
 	public static class ActiveFlipsResponse
 	{
-		@SerializedName("active_flips")
 		private List<ActiveFlip> activeFlips;
 
-		@SerializedName("total_invested")
 		private long totalInvested;
 	}
 
 	/**
 	 * Authentication result with status and message
 	 */
+	@RequiredArgsConstructor
 	public static class AuthResult
 	{
 		public final boolean success;
 		public final String message;
-
-		public AuthResult(boolean success, String message)
-		{
-			this.success = success;
-			this.message = message;
-		}
 	}
 
 	/**
 	 * Data class for bank snapshot item
 	 */
+	@RequiredArgsConstructor
 	public static class BankItem
 	{
 		public final int itemId;
 		public final int quantity;
 		public final long valuePerItem;
-
-		public BankItem(int itemId, int quantity, long valuePerItem)
-		{
-			this.itemId = itemId;
-			this.quantity = quantity;
-			this.valuePerItem = valuePerItem;
-		}
 	}
 
 	/**
 	 * Data class for an inventory or gear item.
 	 * Backend prices these server-side, so no value_per_item is sent.
 	 */
+	@RequiredArgsConstructor
 	public static class BankItemId
 	{
 		public final int itemId;
 		public final int quantity;
-
-		public BankItemId(int itemId, int quantity)
-		{
-			this.itemId = itemId;
-			this.quantity = quantity;
-		}
 	}
 
 	/**
@@ -102,22 +86,16 @@ public final class Dtos
 
 		private String rsn;
 
-		@SerializedName("total_value")
 		private long totalValue;
 
-		@SerializedName("inventory_value")
 		private long inventoryValue;
 
-		@SerializedName("ge_offers_value")
 		private long geOffersValue;
 
-		@SerializedName("total_wealth")
 		private long totalWealth;
 
-		@SerializedName("item_count")
 		private int itemCount;
 
-		@SerializedName("snapshot_time")
 		private String snapshotTime;
 
 		private String message;
@@ -129,18 +107,13 @@ public final class Dtos
 	 * outcome rather than a failure, so callers can back off without surfacing
 	 * an error to the player.
 	 */
+	@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 	public static final class BankSnapshotResult
 	{
 		@Getter
 		private final BankSnapshotResponse response;
 		@Getter
 		private final boolean rateLimited;
-
-		private BankSnapshotResult(BankSnapshotResponse response, boolean rateLimited)
-		{
-			this.response = response;
-			this.rateLimited = rateLimited;
-		}
 
 		public static BankSnapshotResult success(BankSnapshotResponse response)
 		{
@@ -173,15 +146,10 @@ public final class Dtos
 		private int id;
 		private String name;
 		private String description;
-		@SerializedName("item_count")
 		private int itemCount;
-		@SerializedName("share_id")
 		private String shareId;
-		@SerializedName("is_public")
 		private boolean isPublic;
-		@SerializedName("is_active")
 		private boolean isActive;
-		@SerializedName("created_at")
 		private String createdAt;
 	}
 
@@ -201,59 +169,34 @@ public final class Dtos
 	@Data
 	public static class CompletedFlipsResponse
 	{
-		@SerializedName("flips")
 		private List<CompletedFlip> flips;
 
-		@SerializedName("count")
 		private int count;
 	}
 
 	/**
 	 * Response from starting device authorization
 	 */
+	@Getter
+	@Setter
 	public static class DeviceAuthResponse
 	{
 		private String deviceCode;
 		private String verificationUrl;
 		private int expiresIn;
 		private int pollInterval;
-
-		/** Default constructor required for Gson deserialization */
-		public DeviceAuthResponse() { }
-
-		public String getDeviceCode() { return deviceCode; }
-		public void setDeviceCode(String deviceCode) { this.deviceCode = deviceCode; }
-
-		public String getVerificationUrl() { return verificationUrl; }
-		public void setVerificationUrl(String verificationUrl) { this.verificationUrl = verificationUrl; }
-
-		public int getExpiresIn() { return expiresIn; }
-		public void setExpiresIn(int expiresIn) { this.expiresIn = expiresIn; }
-
-		public int getPollInterval() { return pollInterval; }
-		public void setPollInterval(int pollInterval) { this.pollInterval = pollInterval; }
 	}
 
 	/**
 	 * Response from polling device authorization status
 	 */
+	@Getter
+	@Setter
 	public static class DeviceStatusResponse
 	{
 		private String status;  // pending, authorized, expired
 		private String accessToken;
 		private String refreshToken;  // For session persistence across client restarts
-
-		/** Default constructor required for Gson deserialization */
-		public DeviceStatusResponse() { }
-
-		public String getStatus() { return status; }
-		public void setStatus(String status) { this.status = status; }
-
-		public String getAccessToken() { return accessToken; }
-		public void setAccessToken(String accessToken) { this.accessToken = accessToken; }
-
-		public String getRefreshToken() { return refreshToken; }
-		public void setRefreshToken(String refreshToken) { this.refreshToken = refreshToken; }
 	}
 
 	/**
@@ -271,7 +214,6 @@ public final class Dtos
 		@SerializedName("is_premium")
 		private JsonElement premiumElement;
 
-		@SerializedName("rsn_entitlement")
 		private RsnEntitlement rsnEntitlement;
 
 		public static EntitlementsResponse fromJson(Gson gson, String body)
@@ -292,7 +234,6 @@ public final class Dtos
 
 		private static class RsnEntitlement
 		{
-			@SerializedName("status")
 			private String status;
 		}
 	}
@@ -300,22 +241,16 @@ public final class Dtos
 	@Data
 	public static class FavoriteItem
 	{
-		@SerializedName("item_id")
 		private int itemId;
 
-		@SerializedName("item_name")
 		private String itemName;
 
-		@SerializedName("buy_price")
 		private Long buyPrice;
 
-		@SerializedName("sell_price")
 		private Long sellPrice;
 
-		@SerializedName("buy_limit")
 		private Integer buyLimit;
 
-		@SerializedName("has_buy_limit")
 		private Boolean hasBuyLimit;
 
 		private long margin;
@@ -324,10 +259,8 @@ public final class Dtos
 
 		private int volume;
 
-		@SerializedName("risk_score")
 		private int riskScore;
 
-		@SerializedName("risk_rating")
 		private String riskRating;
 	}
 
@@ -367,24 +300,18 @@ public final class Dtos
 	{
 		private String action;
 
-		@SerializedName("recommended_price")
 		private Long recommendedPrice;
 
-		@SerializedName("current_margin")
 		private Long currentMargin;
 
-		@SerializedName("breakeven_price")
 		private long breakevenPrice;
 
-		@SerializedName("adjustment_count")
 		private int adjustmentCount;
 
 		private String message;
 
-		@SerializedName("daily_volume")
 		private Integer dailyVolume;
 
-		@SerializedName("next_check_minutes")
 		private Integer nextCheckMinutes;
 
 		/**
@@ -435,19 +362,14 @@ public final class Dtos
 	@Data
 	public static class FlipFinderResponse
 	{
-		@SerializedName("flip_style")
 		private String flipStyle;
 
-		@SerializedName("cash_stack")
 		private Long cashStack;
 
-		@SerializedName("per_slot_budget")
 		private Double perSlotBudget;
 
-		@SerializedName("total_items_analyzed")
 		private int totalItemsAnalyzed;
 
-		@SerializedName("items_matching_criteria")
 		private int itemsMatchingCriteria;
 
 		private List<FlipRecommendation> recommendations;
@@ -470,7 +392,6 @@ public final class Dtos
 		{
 			private String tier;
 
-			@SerializedName("recommendation_limit")
 			private Integer recommendationLimit;
 		}
 	}
@@ -482,25 +403,21 @@ public final class Dtos
 	@Data
 	public static class FlipStatisticsResponse
 	{
-		@SerializedName("total_flips")
 		private int totalFlips;
 
-		@SerializedName("successful_flips")
 		private int successfulFlips;
 
-		@SerializedName("total_profit")
 		private long totalProfit;
 
-		@SerializedName("success_rate")
 		private double successRate;
 
-		@SerializedName("average_roi")
 		private double averageRoi;
 	}
 
 	/**
 	 * Single GE History row, used by recordHistoryBackfillBatchAsync.
 	 */
+	@RequiredArgsConstructor
 	public static class HistoryBackfillEntry
 	{
 		public final int itemId;
@@ -509,16 +426,6 @@ public final class Dtos
 		public final int quantity;
 		public final long pricePerItem;
 		public final Long offerId;
-
-		public HistoryBackfillEntry(int itemId, String itemName, boolean isBuy, int quantity, long pricePerItem, Long offerId)
-		{
-			this.itemId = itemId;
-			this.itemName = itemName;
-			this.isBuy = isBuy;
-			this.quantity = quantity;
-			this.pricePerItem = pricePerItem;
-			this.offerId = offerId;
-		}
 	}
 
 	@Data
@@ -567,20 +474,15 @@ public final class Dtos
 		private String action;
 		private String reason;
 
-		@SerializedName("new_price")
 		private Long newPrice;
 
-		@SerializedName("net_profit_estimate")
 		private Long netProfitEstimate;
 
 		// Courier state (#918) echoed back to the plugin for the next poll.
-		@SerializedName("position_margin")
 		private Long positionMargin;
 
-		@SerializedName("consecutive_margin_decreases")
 		private int consecutiveMarginDecreases;
 
-		@SerializedName("cumulative_margin_reduction_pct")
 		private double cumulativeMarginReductionPct;
 
 		@Getter @Setter
@@ -596,7 +498,6 @@ public final class Dtos
 	@EqualsAndHashCode(callSuper = true)
 	public static class OfferAdviceResult extends OfferAdviceResponse
 	{
-		@SerializedName("item_id")
 		private int itemId;
 	}
 
@@ -612,22 +513,16 @@ public final class Dtos
 	@Data
 	public static class PluginSyncResponse
 	{
-		@SerializedName("version")
 		private int version;
 
-		@SerializedName("flip_finder")
 		private FlipFinderResponse flipFinder;
 
-		@SerializedName("active_flips")
 		private ActiveFlipsResponse activeFlips;
 
-		@SerializedName("completed_flips")
 		private CompletedFlipsResponse completedFlips;
 
-		@SerializedName("statistics")
 		private FlipStatisticsResponse statistics;
 
-		@SerializedName("favorite_item_ids")
 		private List<Integer> favoriteItemIds;
 
 		// The endpoint also returns `entitlements`, but the poll does not consume it:
@@ -651,7 +546,6 @@ public final class Dtos
 	@Data
 	public static class SellPriceCheckResponse
 	{
-		@SerializedName("recommended_sell_price")
 		private long recommendedSellPrice;
 
 		private String reason;
@@ -666,21 +560,16 @@ public final class Dtos
 	@Data
 	public static class PriceTargetResponse
 	{
-		@SerializedName("recommended_buy_price")
 		private long recommendedBuyPrice;
 
-		@SerializedName("recommended_sell_price")
 		private long recommendedSellPrice;
 
-		@SerializedName("listing_sell_price")
 		private Long listingSellPrice;
 
-		@SerializedName("listing_strategy")
 		private String listingStrategy;
 
 		private String scenario;
 
-		@SerializedName("scenario_b_mid")
 		private Long scenarioBMid;
 	}
 
@@ -693,7 +582,6 @@ public final class Dtos
 	{
 		private String action;
 
-		@SerializedName("listing_price")
 		private Long listingPrice;
 
 		private String disposition;
@@ -702,6 +590,7 @@ public final class Dtos
 	/**
 	 * Data class for transaction request parameters (use Builder to construct)
 	 */
+	@Builder(builderClassName = "Builder", builderMethodName = "blankBuilder")
 	public static class TransactionRequest
 	{
 		public final int itemId;
@@ -719,66 +608,9 @@ public final class Dtos
 		public final Integer slotGeneration;
 		public final String timeframe;
 
-		private TransactionRequest(Builder builder)
-		{
-			this.itemId = builder.itemId;
-			this.itemName = builder.itemName;
-			this.isBuy = builder.isBuy;
-			this.quantity = builder.quantity;
-			this.pricePerItem = builder.pricePerItem;
-			this.geSlot = builder.geSlot;
-			this.recommendedSellPrice = builder.recommendedSellPriceValue;
-			this.rsn = builder.rsn;
-			this.totalQuantity = builder.totalQuantity;
-			this.idempotencyKey = builder.idempotencyKey;
-			this.offerId = builder.offerId;
-			this.roundTripId = builder.roundTripId;
-			this.slotGeneration = builder.slotGeneration;
-			this.timeframe = builder.timeframe;
-		}
-
 		public static Builder builder(int itemId, String itemName, boolean isBuy, int quantity, long pricePerItem)
 		{
-			return new Builder(itemId, itemName, isBuy, quantity, pricePerItem);
-		}
-
-		public static class Builder
-		{
-			private final int itemId;
-			private final String itemName;
-			private final boolean isBuy;
-			private final int quantity;
-			private final long pricePerItem;
-			private Integer geSlot;
-			private Long recommendedSellPriceValue;
-			private String rsn;
-			private Integer totalQuantity;
-			private String idempotencyKey;
-			private Long offerId;
-			private Integer roundTripId;
-			private Integer slotGeneration;
-			private String timeframe;
-
-			private Builder(int itemId, String itemName, boolean isBuy, int quantity, long pricePerItem)
-			{
-				this.itemId = itemId;
-				this.itemName = itemName;
-				this.isBuy = isBuy;
-				this.quantity = quantity;
-				this.pricePerItem = pricePerItem;
-			}
-
-			public Builder geSlot(Integer geSlot) { this.geSlot = geSlot; return this; }
-			public Builder recommendedSellPrice(Long price) { this.recommendedSellPriceValue = price; return this; }
-			public Builder rsn(String rsn) { this.rsn = rsn; return this; }
-			public Builder totalQuantity(Integer qty) { this.totalQuantity = qty; return this; }
-			public Builder idempotencyKey(String key) { this.idempotencyKey = key; return this; }
-			public Builder offerId(Long offerId) { this.offerId = offerId; return this; }
-			public Builder roundTripId(Integer roundTripId) { this.roundTripId = roundTripId; return this; }
-			public Builder slotGeneration(Integer generation) { this.slotGeneration = generation; return this; }
-			public Builder timeframe(String timeframe) { this.timeframe = timeframe; return this; }
-
-			public TransactionRequest build() { return new TransactionRequest(this); }
+			return blankBuilder().itemId(itemId).itemName(itemName).isBuy(isBuy).quantity(quantity).pricePerItem(pricePerItem);
 		}
 	}
 

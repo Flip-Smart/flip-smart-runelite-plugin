@@ -1,5 +1,6 @@
 package com.flipsmart.api.dto;
 
+import com.flipsmart.api.ApiHttpTransport;
 import com.flipsmart.api.dto.Dtos.PluginSyncResponse;
 
 import com.google.gson.Gson;
@@ -17,7 +18,7 @@ import static org.junit.Assert.assertNull;
  */
 public class PluginSyncResponseTest
 {
-	private final Gson gson = new Gson();
+	private final Gson gson = ApiHttpTransport.snakeCase(new Gson());
 
 	private PluginSyncResponse parse(String json)
 	{

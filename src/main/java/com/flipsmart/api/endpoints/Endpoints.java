@@ -38,6 +38,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.Request;
 import okhttp3.RequestBody;
@@ -124,14 +126,6 @@ public final class Endpoints
 
 			return transport.executeAuthenticatedAsync(requestBuilder, jsonData ->
 				gson.fromJson(jsonData, type));
-		}
-
-		/**
-		 * Fetch active flips from the API asynchronously (all RSNs)
-		 */
-		public CompletableFuture<ActiveFlipsResponse> getActiveFlipsAsync()
-		{
-			return getActiveFlipsAsync(null);
 		}
 
 		/**
@@ -256,14 +250,6 @@ public final class Endpoints
 		}
 
 		/**
-		 * Fetch completed flips from the API asynchronously (all RSNs)
-		 */
-		public CompletableFuture<CompletedFlipsResponse> getCompletedFlipsAsync(int limit)
-		{
-			return getCompletedFlipsAsync(limit, null);
-		}
-
-		/**
 		 * Fetch aggregate flip statistics from the API.
 		 */
 		public CompletableFuture<FlipStatisticsResponse> getFlipStatisticsAsync(int days, String rsn)
@@ -310,17 +296,13 @@ public final class Endpoints
 	/**
 	 * Bank snapshot creation endpoint.
 	 */
+	@RequiredArgsConstructor
 	public static class BankSnapshotEndpoints
 	{
 		private static final String JSON_KEY_QUANTITY = "quantity";
 		private static final String RATE_LIMIT_ERROR = "Error 429";
 
 		private final ApiHttpTransport transport;
-
-		public BankSnapshotEndpoints(ApiHttpTransport transport)
-		{
-			this.transport = transport;
-		}
 
 		/**
 		 * Create a bank snapshot with bank items, equipped gear, inventory, and GE offers.
@@ -393,15 +375,11 @@ public final class Endpoints
 	 * Blocklist read and item-add endpoints.
 	 */
 	@Slf4j
+	@RequiredArgsConstructor
 	public static class BlocklistEndpoints
 	{
 
 		private final ApiHttpTransport transport;
-
-		public BlocklistEndpoints(ApiHttpTransport transport)
-		{
-			this.transport = transport;
-		}
 
 		/**
 		 * Fetch user's blocklists from the API asynchronously.
@@ -456,14 +434,10 @@ public final class Endpoints
 	 * Favorites endpoints: list the enriched favorites, and star/un-star an item.
 	 * Toggles are idempotent server-side, so callers may re-issue them safely.
 	 */
+	@RequiredArgsConstructor
 	public static class FavoritesEndpoints
 	{
 		private final ApiHttpTransport transport;
-
-		public FavoritesEndpoints(ApiHttpTransport transport)
-		{
-			this.transport = transport;
-		}
 
 		static String favoritesListPath(String apiUrl)
 		{
@@ -509,6 +483,7 @@ public final class Endpoints
 	 * live prices from here, so they invalidate per item before refetching rather than wait
 	 * out this TTL.
 	 */
+	@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 	public static class FlipsEndpoints
 	{
 		static final long CACHE_DURATION_MS = 900_000;
@@ -523,12 +498,6 @@ public final class Endpoints
 		public FlipsEndpoints(ApiHttpTransport transport)
 		{
 			this(transport, System::currentTimeMillis);
-		}
-
-		FlipsEndpoints(ApiHttpTransport transport, LongSupplier clock)
-		{
-			this.transport = transport;
-			this.clock = clock;
 		}
 
 		/**
@@ -1087,14 +1056,10 @@ public final class Endpoints
 	 * to preserve their existing package-visible test surface; this group delegates
 	 * to them so the wire format stays identical.
 	 */
+	@RequiredArgsConstructor
 	public static class OfferActionEndpoints
 	{
 		private final ApiHttpTransport transport;
-
-		public OfferActionEndpoints(ApiHttpTransport transport)
-		{
-			this.transport = transport;
-		}
 
 		public CompletableFuture<OfferAdviceBatchResponse> postOfferActionsBatchAsync(List<OfferAdviceRequest> reqs)
 		{
@@ -1118,14 +1083,10 @@ public final class Endpoints
 	 * stateless re-adjustment ladder calc. Pricing/scenario math stays server-side.
 	 */
 	@Slf4j
+	@RequiredArgsConstructor
 	public static class PriceTargetEndpoints
 	{
 		private final ApiHttpTransport transport;
-
-		public PriceTargetEndpoints(ApiHttpTransport transport)
-		{
-			this.transport = transport;
-		}
 
 		public CompletableFuture<PriceTargetResponse> getFirstListingAsync(int itemId, long buyPrice, long originalSellPrice, String rsn)
 		{
@@ -1152,14 +1113,10 @@ public final class Endpoints
 	 * Trade Station slot-push endpoint (warms the web "Import from RuneLite" cache).
 	 */
 	@Slf4j
+	@RequiredArgsConstructor
 	public static class TradeStationEndpoints
 	{
 		private final ApiHttpTransport transport;
-
-		public TradeStationEndpoints(ApiHttpTransport transport)
-		{
-			this.transport = transport;
-		}
 
 		/**
 		 * Push the current open GE slot item IDs to the backend cache so the web
@@ -1267,22 +1224,6 @@ public final class Endpoints
 				}
 				return null;
 			}).thenApply(v -> null);
-		}
-
-		/**
-		 * Record a Grand Exchange transaction asynchronously (simplified overload)
-		 * Used for recording offline transactions detected on login.
-		 */
-		public CompletableFuture<Void> recordTransactionAsync(int itemId, String itemName, String transactionType,
-				int quantity, long pricePerItem, String rsn)
-		{
-			boolean isBuy = "BUY".equalsIgnoreCase(transactionType);
-			TransactionRequest request = TransactionRequest
-				.builder(itemId, itemName, isBuy, quantity, pricePerItem)
-				.rsn(rsn)
-				.build();
-
-			return recordTransactionAsync(request);
 		}
 
 		/**

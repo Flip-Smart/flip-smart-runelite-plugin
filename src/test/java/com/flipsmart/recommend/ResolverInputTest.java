@@ -20,7 +20,7 @@ public class ResolverInputTest {
         ResolverInput in = ResolverInput.builder()
             .slotLimit(8)
             .filledSlotCount(3)
-            .surfaceableBuy(true, 555)
+            .surfaceableBuyItemId(555)
             .nowMillis(5000L)
             .completedAwaitingCollection(List.of(filledSell))
             .staleOffers(new ArrayList<>())
@@ -30,7 +30,7 @@ public class ResolverInputTest {
 
         assertEquals(8, in.getSlotLimit());
         assertEquals(3, in.getFilledSlotCount());
-        assertTrue(in.hasSurfaceableBuy());
+        assertTrue(in.getSurfaceableBuyItemId() >= 0);
         assertEquals(555, in.getSurfaceableBuyItemId());
         assertEquals(5000L, in.getNowMillis());
         assertEquals(1, in.getCompletedAwaitingCollection().size());
@@ -42,7 +42,7 @@ public class ResolverInputTest {
     @Test(expected = UnsupportedOperationException.class)
     public void completedAwaitingCollectionGetterIsUnmodifiable() {
         ResolverInput in = ResolverInput.builder()
-            .slotLimit(8).filledSlotCount(0).surfaceableBuy(false, -1).nowMillis(0L)
+            .slotLimit(8).filledSlotCount(0).nowMillis(0L)
             .completedAwaitingCollection(new ArrayList<>())
             .staleOffers(new ArrayList<>())
             .collectedAwaitingList(new ArrayList<>())
@@ -54,7 +54,7 @@ public class ResolverInputTest {
     @Test(expected = UnsupportedOperationException.class)
     public void staleOffersGetterIsUnmodifiable() {
         ResolverInput in = ResolverInput.builder()
-            .slotLimit(8).filledSlotCount(0).surfaceableBuy(false, -1).nowMillis(0L)
+            .slotLimit(8).filledSlotCount(0).nowMillis(0L)
             .completedAwaitingCollection(new ArrayList<>())
             .staleOffers(new ArrayList<>())
             .collectedAwaitingList(new ArrayList<>())
@@ -66,7 +66,7 @@ public class ResolverInputTest {
     @Test(expected = UnsupportedOperationException.class)
     public void collectedAwaitingListGetterIsUnmodifiable() {
         ResolverInput in = ResolverInput.builder()
-            .slotLimit(8).filledSlotCount(0).surfaceableBuy(false, -1).nowMillis(0L)
+            .slotLimit(8).filledSlotCount(0).nowMillis(0L)
             .completedAwaitingCollection(new ArrayList<>())
             .staleOffers(new ArrayList<>())
             .collectedAwaitingList(new ArrayList<>())

@@ -54,7 +54,7 @@ public final class ActionResolver {
         // slot must be held for the pending sell, not spent on a fresh purchase that would
         // strand the item we already own. Bounded by a grace window upstream so a permanently
         // unresolved price can't wedge trading.
-        if (in.getFilledSlotCount() < in.getSlotLimit() && in.hasSurfaceableBuy()
+        if (in.getFilledSlotCount() < in.getSlotLimit() && in.getSurfaceableBuyItemId() >= 0
             && !in.isBlockBuyForPendingSell() && !in.isBuysSuppressed()
             && !in.isFlipFinderCapReached()) {
             candidates.add(new ActionDecision(ActionKind.S2, ActionStep.PLACE_BUY,

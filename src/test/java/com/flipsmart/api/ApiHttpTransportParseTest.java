@@ -25,7 +25,7 @@ public class ApiHttpTransportParseTest
 	public void setUp()
 	{
 		transport = new ApiHttpTransport(
-			mock(OkHttpClient.class), new Gson(), mock(FlipSmartConfig.class));
+			mock(OkHttpClient.class), ApiHttpTransport.snakeCase(new Gson()), mock(FlipSmartConfig.class));
 	}
 
 	@Test

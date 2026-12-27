@@ -1,17 +1,21 @@
 package com.flipsmart.domain.offer;
 
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.With;
 
 import static net.runelite.api.GrandExchangeOfferState.*;
 
 /** One Grand Exchange order's full lifecycle. Immutable: transitions return a new instance. */
 @Getter
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
 @NoArgsConstructor // Gson
 public final class OfferRecord
 {
     private long offerId;          // canonical key, minted at NEW
-    private Integer slot;          // 0..7 while live; null once collected/cancelled-empty
+    @With private Integer slot;          // 0..7 while live; null once collected/cancelled-empty
     private int itemId;
     private String itemName;
     private boolean buy;
@@ -20,10 +24,10 @@ public final class OfferRecord
     private int filledQuantity;    // cumulative
     private long spent;            // cumulative GP
     private OfferState state;
-    private long createdAtMillis;
+    @With private long createdAtMillis;
     private long completedAtMillis;
-    private long lastActivityAtMillis;
-    private String offerStage;     // "initial" | "breakeven_relist"
+    @With private long lastActivityAtMillis;
+    @With private String offerStage;     // "initial" | "breakeven_relist"
 
     public static final String STAGE_INITIAL = "initial";
     public static final String STAGE_BREAKEVEN_RELIST = "breakeven_relist";
@@ -39,27 +43,6 @@ public final class OfferRecord
         }
         double delta = Math.abs(observedRelistPrice - advisedPrice);
         return delta <= advisedPrice * BREAKEVEN_RELIST_TOLERANCE;
-    }
-
-    private OfferRecord(long offerId, Integer slot, int itemId, String itemName, boolean buy,
-                        int totalQuantity, long price, int filledQuantity, long spent,
-                        OfferState state, long createdAtMillis, long completedAtMillis,
-                        long lastActivityAtMillis, String offerStage)
-    {
-        this.offerId = offerId;
-        this.slot = slot;
-        this.itemId = itemId;
-        this.itemName = itemName;
-        this.buy = buy;
-        this.totalQuantity = totalQuantity;
-        this.price = price;
-        this.filledQuantity = filledQuantity;
-        this.spent = spent;
-        this.state = state;
-        this.createdAtMillis = createdAtMillis;
-        this.completedAtMillis = completedAtMillis;
-        this.lastActivityAtMillis = lastActivityAtMillis;
-        this.offerStage = offerStage;
     }
 
     /** A freshly-placed offer (state NEW, zero filled). */
@@ -103,30 +86,6 @@ public final class OfferRecord
         Integer newSlot = newState.isTerminal() ? null : slot;
         return new OfferRecord(offerId, newSlot, itemId, itemName, buy, totalQuantity, price,
             filledQuantity, spent, newState, createdAtMillis, completedAtMillis, now, offerStage);
-    }
-
-    public OfferRecord withSlot(Integer newSlot)
-    {
-        return new OfferRecord(offerId, newSlot, itemId, itemName, buy, totalQuantity, price,
-            filledQuantity, spent, state, createdAtMillis, completedAtMillis, lastActivityAtMillis, offerStage);
-    }
-
-    public OfferRecord withCreatedAtMillis(long newCreatedAtMillis)
-    {
-        return new OfferRecord(offerId, slot, itemId, itemName, buy, totalQuantity, price,
-            filledQuantity, spent, state, newCreatedAtMillis, completedAtMillis, lastActivityAtMillis, offerStage);
-    }
-
-    public OfferRecord withActivityAtMillis(long newLastActivityAtMillis)
-    {
-        return new OfferRecord(offerId, slot, itemId, itemName, buy, totalQuantity, price,
-            filledQuantity, spent, state, createdAtMillis, completedAtMillis, newLastActivityAtMillis, offerStage);
-    }
-
-    public OfferRecord withOfferStage(String newStage)
-    {
-        return new OfferRecord(offerId, slot, itemId, itemName, buy, totalQuantity, price,
-            filledQuantity, spent, state, createdAtMillis, completedAtMillis, lastActivityAtMillis, newStage);
     }
 
     public String getOfferStage()
