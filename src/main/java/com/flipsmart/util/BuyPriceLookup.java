@@ -41,13 +41,6 @@ public final class BuyPriceLookup
 		return null;
 	}
 
-	/** Convenience overload with no held-quantity hint; the records fallback averages every buy. */
-	public static Long findAverageBuyPriceWithFallback(
-		List<ActiveFlip> activeFlips, Long cycleBasis, List<OfferRecord> offerRecords, int itemId)
-	{
-		return findAverageBuyPriceWithFallback(activeFlips, cycleBasis, offerRecords, itemId, 0);
-	}
-
 	/**
 	 * Resolve the recorded average buy price, in descending order of authority: the backend
 	 * active-flips snapshot, then the ledger's open-cycle basis, then the offer-record fallback.

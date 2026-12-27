@@ -64,17 +64,6 @@ public class TradeStationSlotPushServiceTest
 	}
 
 	@Test
-	public void pushNowAfterShutdownRebuildsTheExecutorInsteadOfThrowing()
-	{
-		service.shutdown();
-
-		service.pushNow(java.util.Collections.singletonList(ABYSSAL_WHIP));
-
-		verify(apiClient, timeout(2000).times(1))
-			.pushTradeStationSlotsAsync(eq(RSN), eq(java.util.Collections.singletonList(ABYSSAL_WHIP)));
-	}
-
-	@Test
 	public void readCurrentSlotIdsDedupesAndSkipsEmpty()
 	{
 		GrandExchangeOffer o1 = offer(ABYSSAL_WHIP, GrandExchangeOfferState.BUYING);
@@ -91,9 +80,9 @@ public class TradeStationSlotPushServiceTest
 	}
 
 	@Test
-	public void pushNowSendsItemsToApiClient() throws Exception
+	public void pushSendsItemsToApiClient() throws Exception
 	{
-		service.pushNow(List.of(ABYSSAL_WHIP, DRAGON_LONGSWORD));
+		service.doPush(List.of(ABYSSAL_WHIP, DRAGON_LONGSWORD));
 		// Single-threaded executor — block until queued task finishes.
 		Thread.sleep(50);
 		verify(apiClient, times(1)).pushTradeStationSlotsAsync(eq(RSN),
@@ -103,9 +92,9 @@ public class TradeStationSlotPushServiceTest
 	@Test
 	public void duplicateSnapshotsAreSkipped() throws Exception
 	{
-		service.pushNow(List.of(ABYSSAL_WHIP));
+		service.doPush(List.of(ABYSSAL_WHIP));
 		Thread.sleep(50);
-		service.pushNow(List.of(ABYSSAL_WHIP));
+		service.doPush(List.of(ABYSSAL_WHIP));
 		Thread.sleep(50);
 		// Second push has the same snapshot so the service should short-circuit.
 		verify(apiClient, times(1)).pushTradeStationSlotsAsync(any(), any());
@@ -115,25 +104,25 @@ public class TradeStationSlotPushServiceTest
 	public void sameSnapshotIsPushedAgainAfterAWorldHop()
 	{
 		when(apiClient.currentEconomy()).thenReturn("main");
-		service.pushNow(List.of(ABYSSAL_WHIP));
+		service.doPush(List.of(ABYSSAL_WHIP));
 		verify(apiClient, timeout(2000).times(1)).pushTradeStationSlotsAsync(eq(RSN), eq(List.of(ABYSSAL_WHIP)));
 
 		when(apiClient.currentEconomy()).thenReturn("hardcore");
-		service.pushNow(List.of(ABYSSAL_WHIP));
+		service.doPush(List.of(ABYSSAL_WHIP));
 		verify(apiClient, timeout(2000).times(2)).pushTradeStationSlotsAsync(eq(RSN), eq(List.of(ABYSSAL_WHIP)));
 
-		service.pushNow(List.of(ABYSSAL_WHIP));
+		service.doPush(List.of(ABYSSAL_WHIP));
 		verify(apiClient, after(200).times(2)).pushTradeStationSlotsAsync(eq(RSN), eq(List.of(ABYSSAL_WHIP)));
 	}
 
 	@Test
 	public void sameSnapshotIsPushedAgainForAnotherRsn()
 	{
-		service.pushNow(List.of(ABYSSAL_WHIP));
+		service.doPush(List.of(ABYSSAL_WHIP));
 		verify(apiClient, timeout(2000).times(1)).pushTradeStationSlotsAsync(eq(RSN), eq(List.of(ABYSSAL_WHIP)));
 
 		when(session.getRsnSafe()).thenReturn(Optional.of("AltPlayer"));
-		service.pushNow(List.of(ABYSSAL_WHIP));
+		service.doPush(List.of(ABYSSAL_WHIP));
 		verify(apiClient, timeout(2000).times(1)).pushTradeStationSlotsAsync(eq("AltPlayer"), eq(List.of(ABYSSAL_WHIP)));
 	}
 
@@ -143,13 +132,13 @@ public class TradeStationSlotPushServiceTest
 		when(apiClient.pushTradeStationSlotsAsync(any(), any()))
 			.thenReturn(CompletableFuture.completedFuture(false))
 			.thenReturn(CompletableFuture.completedFuture(true));
-		service.pushNow(List.of(ABYSSAL_WHIP));
+		service.doPush(List.of(ABYSSAL_WHIP));
 		verify(apiClient, timeout(2000).times(1)).pushTradeStationSlotsAsync(any(), any());
 
-		service.pushNow(List.of(ABYSSAL_WHIP));
+		service.doPush(List.of(ABYSSAL_WHIP));
 		verify(apiClient, timeout(2000).times(2)).pushTradeStationSlotsAsync(any(), any());
 
-		service.pushNow(List.of(ABYSSAL_WHIP));
+		service.doPush(List.of(ABYSSAL_WHIP));
 		verify(apiClient, after(200).times(2)).pushTradeStationSlotsAsync(any(), any());
 	}
 
@@ -157,7 +146,7 @@ public class TradeStationSlotPushServiceTest
 	public void noPushWhenRsnUnavailable() throws Exception
 	{
 		when(session.getRsnSafe()).thenReturn(Optional.empty());
-		service.pushNow(List.of(ABYSSAL_WHIP));
+		service.doPush(List.of(ABYSSAL_WHIP));
 		Thread.sleep(50);
 		verify(apiClient, never()).pushTradeStationSlotsAsync(any(), any());
 	}

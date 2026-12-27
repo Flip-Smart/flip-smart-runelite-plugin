@@ -17,24 +17,14 @@ public final class ExitSlotTarget
 	@Setter
 	private int heldQuantity; // stock bought from a cancelled/filled buy, remembered across the collect lag
 
-	private ExitSlotTarget(int slot, int itemId, String itemName, boolean buy, long buyBasis, ExitPhase phase)
+	ExitSlotTarget(int slot, int itemId, String itemName, boolean buy, long buyBasis)
 	{
 		this.slot = slot;
 		this.itemId = itemId;
 		this.itemName = itemName;
 		this.buy = buy;
 		this.buyBasis = buyBasis;
-		this.phase = phase;
-	}
-
-	public static ExitSlotTarget sell(int slot, int itemId, String itemName, long buyBasis)
-	{
-		return new ExitSlotTarget(slot, itemId, itemName, false, buyBasis, ExitPhase.PENDING);
-	}
-
-	public static ExitSlotTarget forBuy(int slot, int itemId, String itemName, long buyBasis)
-	{
-		return new ExitSlotTarget(slot, itemId, itemName, true, buyBasis, ExitPhase.PENDING_CANCEL);
+		this.phase = buy ? ExitPhase.PENDING_CANCEL : ExitPhase.PENDING;
 	}
 
 }

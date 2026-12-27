@@ -113,7 +113,7 @@ public final class RoundTripLedger
      */
     public Integer recordFill(String rsn, int itemId, boolean isBuy, int deltaQuantity)
     {
-        return recordFill(rsn, itemId, null, isBuy, deltaQuantity, 0, false);
+        return recordFillGuarded(rsn, itemId, null, isBuy, deltaQuantity, 0, false).roundTripId;
     }
 
     /**
@@ -126,14 +126,8 @@ public final class RoundTripLedger
      * that {@code (slot, direction)}, so a re-fed or duplicate cumulative is idempotent (see
      * {@link #recordFillGuarded}). Passing a null {@code slot} keeps the legacy delta-based path.
      */
-    public Integer recordFill(String rsn, int itemId, Integer slot, boolean isBuy,
-                              int deltaQuantity, int cumulativeQuantity, boolean offerComplete)
-    {
-        return recordFillGuarded(rsn, itemId, slot, isBuy, deltaQuantity, cumulativeQuantity, offerComplete).roundTripId;
-    }
-
     /**
-     * As {@link #recordFill(String, int, Integer, boolean, int, int, boolean)} but also reports whether the
+     * Also reports whether the
      * fill was recognised as an already-absorbed re-delivery and suppressed.
      *
      * <p>For a slot-keyed fill the delta folded into {@code heldQuantity} is derived from the offer's
@@ -195,25 +189,17 @@ public final class RoundTripLedger
             }
 
             int heldBefore = e.heldQuantity;
-            e.heldQuantity += isBuy ? effectiveDelta : -effectiveDelta;
+            e.heldQuantity = Math.max(0, heldBefore + (isBuy ? effectiveDelta : -effectiveDelta));
             int roundTripId = e.cycleId;
             // Advance the cycle only on a genuine positive->zero crossing. If held was already zero — a
             // fully-liquidated position still receiving sell fills (overselling externally-sourced stock,
             // or a ledger drifted low) — don't re-close on every fill and run the cycle away.
-            boolean closed = heldBefore > 0 && e.heldQuantity <= 0;
-            if (e.heldQuantity <= 0)
-            {
-                e.heldQuantity = 0;
-            }
+            boolean closed = heldBefore > 0 && e.heldQuantity == 0;
             if (closed)
             {
                 closeCycle(e);
-                e.lastClosingFingerprint = fingerprint;
             }
-            else
-            {
-                e.lastClosingFingerprint = null;
-            }
+            e.lastClosingFingerprint = closed ? fingerprint : null;
             // Reset THIS slot's baselines once its own offer is done filling (COMPLETED / CANCELLED),
             // so the next offer reusing the slot rebaselines from zero even at a coincidentally-equal
             // cumulative. Sibling slots are deliberately left intact: a same-item offer still filling in
@@ -221,7 +207,7 @@ public final class RoundTripLedger
             // instead of just the increment when held momentarily crosses zero. Resetting on offer
             // completion rather than on cycle close is what distinguishes a finished slot from a
             // still-open sibling — the ledger has no per-slot open/closed view otherwise.
-            if (offerComplete && slot != null && e.absorbedBySlotDir != null)
+            if (offerComplete && slot != null)
             {
                 finish(e, slot, true);
                 finish(e, slot, false);

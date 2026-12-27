@@ -127,9 +127,6 @@ public class GrandExchangeOverlay extends Overlay
 			return null;
 		}
 		
-		// Use RuneLite's font for crisp rendering
-		graphics.setFont(FontManager.getRunescapeFont());
-		
 		// Enable proper anti-aliasing
 		graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
 		graphics.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
@@ -138,30 +135,12 @@ public class GrandExchangeOverlay extends Overlay
 		return renderCompact(graphics, offers);
 	}
 	
-	/**
-	 * Panel background, border and centred drop-shadowed title, shared by the collapsed
-	 * header and both overlay layouts. Compact draws a single border and the small font;
-	 * the other two double the border and use bold. Sets the font, so callers needing
-	 * metrics afterwards read them from the graphics context.
-	 */
-	private void drawPanelChrome(Graphics2D graphics, int x, int y, int width, int height, int titleBaselineY,
-		boolean compact)
+	private static void drawShadowed(Graphics2D graphics, String text, int x, int y, Color color)
 	{
-		graphics.setColor(COLOR_BACKGROUND);
-		graphics.fillRect(x, y, width, height);
-		graphics.setColor(COLOR_BORDER);
-		graphics.drawRect(x, y, width, height);
-		if (!compact)
-		{
-			graphics.drawRect(x + 1, y + 1, width - 2, height - 2);
-		}
-		graphics.setFont(compact ? FontManager.getRunescapeSmallFont() : FontManager.getRunescapeBoldFont());
-		FontMetrics metrics = graphics.getFontMetrics();
-		int titleX = x + (width - metrics.stringWidth(OVERLAY_TITLE)) / 2;
 		graphics.setColor(Color.BLACK);
-		graphics.drawString(OVERLAY_TITLE, titleX + 1, titleBaselineY + 1);
-		graphics.setColor(COLOR_TITLE);
-		graphics.drawString(OVERLAY_TITLE, titleX, titleBaselineY);
+		graphics.drawString(text, x + 1, y + 1);
+		graphics.setColor(color);
+		graphics.drawString(text, x, y);
 	}
 
 	/**
@@ -171,9 +150,7 @@ public class GrandExchangeOverlay extends Overlay
 	{
 		int totalWidth = 150;
 		
-		int x = 0;
-		int y = 0;
-		int currentY = y + PADDING + COMPACT_LINE_HEIGHT;
+		int currentY = PADDING + COMPACT_LINE_HEIGHT;
 		
 		// Count active offers
 		int activeCount = 0;
@@ -185,28 +162,23 @@ public class GrandExchangeOverlay extends Overlay
 			}
 		}
 		
-		// Calculate height: title + active offers + padding
-		int totalHeight = COMPACT_LINE_HEIGHT + (PADDING * 2);
-		if (activeCount == 0)
-		{
-			totalHeight += COMPACT_LINE_HEIGHT; // "No offers" line
-		}
-		else
-		{
-			totalHeight += activeCount * COMPACT_LINE_HEIGHT;
-		}
+		// Calculate height: title + active offers (or the "No offers" line) + padding
+		int totalHeight = COMPACT_LINE_HEIGHT * (1 + Math.max(1, activeCount)) + (PADDING * 2);
 		
 		// Draw background
-		drawPanelChrome(graphics, x, y, totalWidth, totalHeight, currentY, true);
+		graphics.setColor(COLOR_BACKGROUND);
+		graphics.fillRect(0, 0, totalWidth, totalHeight);
+		graphics.setColor(COLOR_BORDER);
+		graphics.drawRect(0, 0, totalWidth, totalHeight);
+		graphics.setFont(FontManager.getRunescapeSmallFont());
 		FontMetrics metrics = graphics.getFontMetrics();
+		drawShadowed(graphics, OVERLAY_TITLE, (totalWidth - metrics.stringWidth(OVERLAY_TITLE)) / 2, currentY, COLOR_TITLE);
 		
 		currentY += COMPACT_LINE_HEIGHT + COMPACT_TITLE_SPACING;
 		
 		// Render each slot
-		for (int slot = 0; slot < offers.length; slot++)
+		for (GrandExchangeOffer offer : offers)
 		{
-			GrandExchangeOffer offer = offers[slot];
-			
 			if (offer.getState() == GrandExchangeOfferState.EMPTY)
 			{
 				continue;
@@ -233,27 +205,21 @@ public class GrandExchangeOverlay extends Overlay
 			AsyncBufferedImage itemImage = itemManager.getImage(itemId);
 			if (itemImage != null && itemImage.getWidth() > 0)
 			{
-				int iconX = x + PADDING + COMPACT_ICON_X_OFFSET;
+				int iconX = PADDING + COMPACT_ICON_X_OFFSET;
 				int iconY = currentY - COMPACT_ICON_SIZE + COMPACT_ICON_Y_OFFSET;
 				graphics.drawImage(itemImage, iconX, iconY, COMPACT_ICON_SIZE, COMPACT_ICON_SIZE, null);
 			}
 
 			// Draw item name with B/S indicator
-			int textX = x + PADDING + COMPACT_ICON_SIZE;
+			int textX = PADDING + COMPACT_ICON_SIZE;
 			String displayText = (isBuy ? "B: " : "S: ") + itemName;
-			graphics.setColor(Color.BLACK);
-			graphics.drawString(displayText, textX + 1, currentY + 1);
-			graphics.setColor(isBuy ? COLOR_BUY : COLOR_SELL);
-			graphics.drawString(displayText, textX, currentY);
+			drawShadowed(graphics, displayText, textX, currentY, isBuy ? COLOR_BUY : COLOR_SELL);
 
 			// Draw percentage on the right
 			String pctText = PERCENTAGE_FORMAT.format(percentage) + "%";
 			int pctWidth = metrics.stringWidth(pctText);
-			int pctX = x + totalWidth - PADDING - pctWidth;
-			graphics.setColor(Color.BLACK);
-			graphics.drawString(pctText, pctX + 1, currentY + 1);
-			graphics.setColor(statusColor);
-			graphics.drawString(pctText, pctX, currentY);
+			int pctX = totalWidth - PADDING - pctWidth;
+			drawShadowed(graphics, pctText, pctX, currentY, statusColor);
 
 			currentY += COMPACT_LINE_HEIGHT;
 		}
@@ -262,7 +228,7 @@ public class GrandExchangeOverlay extends Overlay
 		if (activeCount == 0)
 		{
 			graphics.setColor(COLOR_EMPTY);
-			drawCenteredString(graphics, NO_OFFERS_MESSAGE, x, currentY, totalWidth);
+			graphics.drawString(NO_OFFERS_MESSAGE, (totalWidth - metrics.stringWidth(NO_OFFERS_MESSAGE)) / 2, currentY);
 		}
 		
 		return new Dimension(totalWidth, totalHeight);
@@ -289,14 +255,5 @@ public class GrandExchangeOverlay extends Overlay
 				return COLOR_EMPTY;
 		}
 	}
-	
-	private void drawCenteredString(Graphics2D g, String text, int x, int y, int width)
-	{
-		FontMetrics metrics = g.getFontMetrics();
-		int textX = x + (width - metrics.stringWidth(text)) / 2;
-		g.drawString(text, textX, y);
-	}
-
-	
 	
 }

@@ -18,6 +18,7 @@ import com.flipsmart.api.dto.Dtos.HistoryBackfillEntry;
 import com.flipsmart.api.dto.Dtos.OfferAdviceBatchResponse;
 import com.flipsmart.api.dto.Dtos.OfferAdviceRequest;
 import com.flipsmart.api.dto.Dtos.PriceTargetResponse;
+import com.flipsmart.api.dto.Dtos.ReadjustmentRequest;
 import com.flipsmart.api.dto.Dtos.ReadjustmentResponse;
 import com.flipsmart.api.dto.Dtos.PluginSyncResponse;
 import com.flipsmart.api.dto.Dtos.SellPriceCheckRequest;
@@ -27,7 +28,6 @@ import com.flipsmart.api.dto.Dtos.WikiPrice;
 import com.flipsmart.domain.flip.ActiveFlip;
 import com.flipsmart.domain.flip.FlipAnalysis;
 import com.google.gson.Gson;
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.time.Instant;
 import java.util.List;
@@ -54,6 +54,7 @@ import static com.flipsmart.api.ApiHttpTransport.urlEncode;
  * that overhead. Groups stay {@code public static} so call sites can import them
  * directly and construction is unchanged.
  */
+@Slf4j
 public final class Endpoints
 {
 	private static final String JSON_KEY_ITEM_ID = "item_id";
@@ -63,36 +64,57 @@ public final class Endpoints
 	{
 	}
 
-	private static Request.Builder request(ApiHttpTransport transport, String path)
-	{
-		return new Request.Builder().url(transport.getApiUrl() + path);
-	}
-
-	private static Request.Builder post(ApiHttpTransport transport, String path, Object body)
-	{
-		return request(transport, path).post(RequestBody.create(JSON, body.toString()));
-	}
-
 	private static String rsnParam(String separator, String rsn)
 	{
 		return rsn == null || rsn.isEmpty() ? "" : separator + "rsn=" + urlEncode(rsn);
 	}
 
-	/**
-	 * Active-flip lifecycle, completed-flip and flip-statistics endpoints.
-	 */
-	@Slf4j
-	public static class ActiveFlipEndpoints
+	/** What every group shares. Members stay package-private so the client's delegates do not expose them. */
+	abstract static class EndpointGroup
 	{
-		private static final String JSON_KEY_PRICE_PER_ITEM = "price_per_item";
+		final ApiHttpTransport transport;
+		final Gson gson;
 
-		private final ApiHttpTransport transport;
-		private final Gson gson;
-
-		public ActiveFlipEndpoints(ApiHttpTransport transport)
+		EndpointGroup(ApiHttpTransport transport)
 		{
 			this.transport = transport;
 			this.gson = transport.getGson();
+		}
+
+		Request.Builder request(String path)
+		{
+			return new Request.Builder().url(transport.getApiUrl() + path);
+		}
+
+		Request.Builder post(String path, Object body)
+		{
+			return request(path).post(RequestBody.create(JSON, body.toString()));
+		}
+
+		<T> CompletableFuture<T> fetch(Request.Builder request, Class<T> type)
+		{
+			return transport.executeAuthenticatedAsync(request, json -> transport.parse(json, type));
+		}
+
+		/** True once the server accepts the request, null if it refuses, false if the call itself blew up. */
+		CompletableFuture<Boolean> confirm(Request.Builder request, String action)
+		{
+			return transport.executeAuthenticatedAsync(request, json -> true).exceptionally(e ->
+			{
+				log.debug("Failed to {}: {}", action, e.getMessage());
+				return false;
+			});
+		}
+	}
+
+	/**
+	 * Active-flip lifecycle, completed-flip and flip-statistics endpoints.
+	 */
+	public static class ActiveFlipEndpoints extends EndpointGroup
+	{
+		public ActiveFlipEndpoints(ApiHttpTransport transport)
+		{
+			super(transport);
 		}
 
 		/**
@@ -107,25 +129,11 @@ public final class Endpoints
 		/**
 		 * GET {@code path}, optionally scoped to a single RSN, decoding the body into
 		 * {@code type}. {@code query} is the leading query string without the rsn pair
-		 * ("limit=50", or empty when the path takes no other parameters).
+		 * ("?limit=50", or empty when the path takes no other parameters).
 		 */
 		private <T> CompletableFuture<T> getScoped(String path, String query, String rsn, Class<T> type)
 		{
-			StringBuilder url = new StringBuilder(transport.getApiUrl()).append(path);
-			String separator = "?";
-			if (!query.isEmpty())
-			{
-				url.append(separator).append(query);
-				separator = "&";
-			}
-			url.append(rsnParam(separator, rsn));
-
-			Request.Builder requestBuilder = new Request.Builder()
-				.url(url.toString())
-				.get();
-
-			return transport.executeAuthenticatedAsync(requestBuilder, jsonData ->
-				gson.fromJson(jsonData, type));
+			return fetch(request(path + query + rsnParam(query.isEmpty() ? "?" : "&", rsn)), type);
 		}
 
 		/**
@@ -143,12 +151,7 @@ public final class Endpoints
 
 		private CompletableFuture<Boolean> dismiss(int itemId, String query)
 		{
-			return transport.executeAuthenticatedAsync(
-				request(transport, "/transactions/active-flips/" + itemId + query).delete(), r -> true).exceptionally(e ->
-			{
-				log.warn("Failed to dismiss active flip: {}", e.getMessage());
-				return false;
-			});
+			return confirm(request("/transactions/active-flips/" + itemId + query).delete(), "dismiss active flip");
 		}
 
 		/**
@@ -156,36 +159,10 @@ public final class Endpoints
 		 */
 		public CompletableFuture<Boolean> cleanupStaleFlipsAsync(Set<Integer> activeItemIds, String rsn)
 		{
-			// Build the request body
 			JsonObject requestBody = new JsonObject();
-			JsonArray itemIdsArray = new JsonArray();
-			for (Integer itemId : activeItemIds)
-			{
-				itemIdsArray.add(itemId);
-			}
-			requestBody.add("active_item_ids", itemIdsArray);
+			requestBody.add("active_item_ids", gson.toJsonTree(activeItemIds));
 
-			Request.Builder requestBuilder =
-				post(transport, "/transactions/active-flips/cleanup" + rsnParam("?", rsn), requestBody);
-
-			return transport.executeAuthenticatedAsync(requestBuilder, jsonData ->
-			{
-				JsonObject responseObj = gson.fromJson(jsonData, JsonObject.class);
-				int itemsCleaned = responseObj.has("items_cleaned") ? responseObj.get("items_cleaned").getAsInt() : 0;
-				if (itemsCleaned > 0)
-				{
-					log.debug("Cleaned up {} stale active flips", itemsCleaned);
-				}
-				else
-				{
-					log.debug("No stale flips to clean up");
-				}
-				return true;
-			}).exceptionally(e ->
-			{
-				log.warn("Failed to cleanup stale flips: {}", e.getMessage());
-				return false;
-			});
+			return confirm(post("/transactions/active-flips/cleanup" + rsnParam("?", rsn), requestBody), "clean up stale flips");
 		}
 
 		/**
@@ -198,10 +175,10 @@ public final class Endpoints
 			requestBody.addProperty(JSON_KEY_ITEM_ID, itemId);
 			requestBody.addProperty("filled_quantity", filledQuantity);
 			requestBody.addProperty("order_quantity", orderQuantity);
-			requestBody.addProperty(JSON_KEY_PRICE_PER_ITEM, pricePerItem);
+			requestBody.addProperty("price_per_item", pricePerItem);
 			requestBody.addProperty(JSON_KEY_RSN, rsn);
 
-			Request.Builder requestBuilder = post(transport, "/transactions/active-flips/sync", requestBody);
+			Request.Builder requestBuilder = post("/transactions/active-flips/sync", requestBody);
 
 			return transport.executeAuthenticatedAsync(requestBuilder, jsonData ->
 			{
@@ -227,18 +204,8 @@ public final class Endpoints
 		 */
 		public CompletableFuture<Boolean> markActiveFlipSellingAsync(int itemId, String rsn)
 		{
-			Request.Builder requestBuilder = post(transport,
-				String.format("/transactions/active-flips/%d/mark-selling?rsn=%s", itemId, urlEncode(rsn)), "");
-
-			return transport.executeAuthenticatedAsync(requestBuilder, jsonData ->
-			{
-				log.debug("Marked active flip for item {} as selling", itemId);
-				return true;
-			}).exceptionally(e ->
-			{
-				log.debug("Failed to mark active flip as selling: {}", e.getMessage());
-				return false;
-			});
+			return confirm(post(
+				String.format("/transactions/active-flips/%d/mark-selling?rsn=%s", itemId, urlEncode(rsn)), ""), "mark active flip as selling");
 		}
 
 		/**
@@ -246,7 +213,7 @@ public final class Endpoints
 		 */
 		public CompletableFuture<CompletedFlipsResponse> getCompletedFlipsAsync(int limit, String rsn)
 		{
-			return getScoped("/flips/completed", "limit=" + limit, rsn, CompletedFlipsResponse.class);
+			return getScoped("/flips/completed", "?limit=" + limit, rsn, CompletedFlipsResponse.class);
 		}
 
 		/**
@@ -254,20 +221,15 @@ public final class Endpoints
 		 */
 		public CompletableFuture<FlipStatisticsResponse> getFlipStatisticsAsync(int days, String rsn)
 		{
-			return getScoped("/flips/statistics", "days=" + days, rsn, FlipStatisticsResponse.class);
+			return getScoped("/flips/statistics", "?days=" + days, rsn, FlipStatisticsResponse.class);
 		}
 	}
 
-	@Slf4j
-	public static class ActiveFlipsSnapshotEndpoints
+	public static class ActiveFlipsSnapshotEndpoints extends EndpointGroup
 	{
-		private final ApiHttpTransport transport;
-		private final Gson gson;
-
 		public ActiveFlipsSnapshotEndpoints(ApiHttpTransport transport)
 		{
-			this.transport = transport;
-			this.gson = transport.getGson();
+			super(transport);
 		}
 
 		public CompletableFuture<Boolean> pushActiveFlipsSnapshotAsync(String rsn, List<ActiveFlip> flips)
@@ -279,30 +241,21 @@ public final class Endpoints
 			// straight into the snake_case shape the backend expects.
 			body.add("flips", gson.toJsonTree(flips));
 
-			Request.Builder requestBuilder = post(transport, "/plugin/active-flips-snapshot", body);
-
-			return transport.executeAuthenticatedAsync(requestBuilder, jsonData -> Boolean.TRUE)
-				.exceptionally(e ->
-				{
-					if (log.isDebugEnabled())
-					{
-						log.debug("pushActiveFlipsSnapshotAsync failed: {}", e.getMessage());
-					}
-					return false;
-				});
+			return confirm(post("/plugin/active-flips-snapshot", body), "push active flips snapshot");
 		}
 	}
 
 	/**
 	 * Bank snapshot creation endpoint.
 	 */
-	@RequiredArgsConstructor
-	public static class BankSnapshotEndpoints
+	public static class BankSnapshotEndpoints extends EndpointGroup
 	{
-		private static final String JSON_KEY_QUANTITY = "quantity";
 		private static final String RATE_LIMIT_ERROR = "Error 429";
 
-		private final ApiHttpTransport transport;
+		public BankSnapshotEndpoints(ApiHttpTransport transport)
+		{
+			super(transport);
+		}
 
 		/**
 		 * Create a bank snapshot with bank items, equipped gear, inventory, and GE offers.
@@ -325,21 +278,11 @@ public final class Endpoints
 			requestBody.addProperty(JSON_KEY_RSN, rsn);
 			requestBody.addProperty("ge_offers_value", geOffersValue);
 
-			JsonArray itemsArray = new JsonArray();
-			for (BankItem item : items)
-			{
-				JsonObject itemObj = new JsonObject();
-				itemObj.addProperty(JSON_KEY_ITEM_ID, item.itemId);
-				itemObj.addProperty(JSON_KEY_QUANTITY, item.quantity);
-				itemObj.addProperty("value_per_item", item.valuePerItem);
-				itemsArray.add(itemObj);
-			}
-			requestBody.add("items", itemsArray);
+			requestBody.add("items", gson.toJsonTree(items));
+			requestBody.add("inventory_items", gson.toJsonTree(inventoryItems));
+			requestBody.add("gear_items", gson.toJsonTree(gearItems));
 
-			requestBody.add("inventory_items", toItemIdArray(inventoryItems));
-			requestBody.add("gear_items", toItemIdArray(gearItems));
-
-			Request.Builder requestBuilder = post(transport, "/bank/snapshot", requestBody);
+			Request.Builder requestBuilder = post("/bank/snapshot", requestBody);
 
 			// The error handler runs before the future completes with null, so the
 			// flag is visible to the thenApply below.
@@ -356,30 +299,17 @@ public final class Endpoints
 					return rateLimited.get() ? BankSnapshotResult.rateLimitedResult() : BankSnapshotResult.failure();
 				});
 		}
-
-		private static JsonArray toItemIdArray(List<BankItemId> ids)
-		{
-			JsonArray array = new JsonArray();
-			for (BankItemId id : ids)
-			{
-				JsonObject obj = new JsonObject();
-				obj.addProperty(JSON_KEY_ITEM_ID, id.itemId);
-				obj.addProperty(JSON_KEY_QUANTITY, id.quantity);
-				array.add(obj);
-			}
-			return array;
-		}
 	}
 
 	/**
 	 * Blocklist read and item-add endpoints.
 	 */
-	@Slf4j
-	@RequiredArgsConstructor
-	public static class BlocklistEndpoints
+	public static class BlocklistEndpoints extends EndpointGroup
 	{
-
-		private final ApiHttpTransport transport;
+		public BlocklistEndpoints(ApiHttpTransport transport)
+		{
+			super(transport);
+		}
 
 		/**
 		 * Fetch user's blocklists from the API asynchronously.
@@ -387,46 +317,18 @@ public final class Endpoints
 		 */
 		public CompletableFuture<BlocklistsResponse> getBlocklistsAsync()
 		{
-			Request.Builder requestBuilder = request(transport, "/blocklists").get();
-
-			return transport.executeAuthenticatedAsync(requestBuilder, jsonData ->
-				transport.parse(jsonData, BlocklistsResponse.class));
+			return fetch(request("/blocklists"), BlocklistsResponse.class);
 		}
 
 		/**
 		 * Add an item to a blocklist asynchronously.
 		 * Blocked items will be excluded from flip recommendations.
 		 */
-		public CompletableFuture<Boolean> addItemToBlocklistAsync(int blocklistId, int itemId, String reason)
+		public CompletableFuture<Boolean> addItemToBlocklistAsync(int blocklistId, int itemId)
 		{
 			JsonObject jsonBody = new JsonObject();
 			jsonBody.addProperty(JSON_KEY_ITEM_ID, itemId);
-			if (reason != null && !reason.isEmpty())
-			{
-				jsonBody.addProperty("reason", reason);
-			}
-
-			Request.Builder requestBuilder =
-				post(transport, String.format("/blocklists/%d/items", blocklistId), jsonBody);
-
-			return transport.executeAuthenticatedAsync(requestBuilder, jsonData ->
-			{
-				// If we got here, the request succeeded
-				log.debug("Added item {} to blocklist {}", itemId, blocklistId);
-				return true;
-			}).exceptionally(e ->
-			{
-				log.debug("Failed to add item to blocklist: {}", e.getMessage());
-				return false;
-			});
-		}
-
-		/**
-		 * Add an item to a blocklist asynchronously (without reason).
-		 */
-		public CompletableFuture<Boolean> addItemToBlocklistAsync(int blocklistId, int itemId)
-		{
-			return addItemToBlocklistAsync(blocklistId, itemId, null);
+			return confirm(post(String.format("/blocklists/%d/items", blocklistId), jsonBody), "add item to blocklist");
 		}
 	}
 
@@ -434,46 +336,28 @@ public final class Endpoints
 	 * Favorites endpoints: list the enriched favorites, and star/un-star an item.
 	 * Toggles are idempotent server-side, so callers may re-issue them safely.
 	 */
-	@RequiredArgsConstructor
-	public static class FavoritesEndpoints
+	public static class FavoritesEndpoints extends EndpointGroup
 	{
-		private final ApiHttpTransport transport;
-
-		static String favoritesListPath(String apiUrl)
+		public FavoritesEndpoints(ApiHttpTransport transport)
 		{
-			return apiUrl + "/plugin/favorites";
+			super(transport);
 		}
 
-		static String favoritePath(String apiUrl, int itemId)
-		{
-			return apiUrl + "/plugin/favorites/" + itemId;
-		}
+		private static final String PATH = "/plugin/favorites";
 
 		public CompletableFuture<FavoritesResponse> getFavoritesAsync()
 		{
-			Request.Builder requestBuilder = new Request.Builder()
-				.url(favoritesListPath(transport.getApiUrl()))
-				.get();
-			return transport.executeAuthenticatedAsync(requestBuilder, jsonData ->
-				transport.parse(jsonData, FavoritesResponse.class));
+			return fetch(request(PATH), FavoritesResponse.class);
 		}
 
 		public CompletableFuture<Boolean> addFavoriteAsync(int itemId)
 		{
-			Request.Builder requestBuilder = new Request.Builder()
-				.url(favoritePath(transport.getApiUrl(), itemId))
-				.post(RequestBody.create(JSON, "{}"));
-			return transport.executeAuthenticatedAsync(requestBuilder, jsonData -> Boolean.TRUE)
-				.exceptionally(e -> false);
+			return confirm(post(PATH + "/" + itemId, "{}"), "add favorite");
 		}
 
 		public CompletableFuture<Boolean> removeFavoriteAsync(int itemId)
 		{
-			Request.Builder requestBuilder = new Request.Builder()
-				.url(favoritePath(transport.getApiUrl(), itemId))
-				.delete();
-			return transport.executeAuthenticatedAsync(requestBuilder, jsonData -> Boolean.TRUE)
-				.exceptionally(e -> false);
+			return confirm(request(PATH + "/" + itemId).delete(), "remove favorite");
 		}
 	}
 
@@ -483,12 +367,10 @@ public final class Endpoints
 	 * live prices from here, so they invalidate per item before refetching rather than wait
 	 * out this TTL.
 	 */
-	@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-	public static class FlipsEndpoints
+	public static class FlipsEndpoints extends EndpointGroup
 	{
 		static final long CACHE_DURATION_MS = 900_000;
 
-		private final ApiHttpTransport transport;
 		private final LongSupplier clock;
 
 		// Cache to avoid spamming the API
@@ -500,6 +382,12 @@ public final class Endpoints
 			this(transport, System::currentTimeMillis);
 		}
 
+		FlipsEndpoints(ApiHttpTransport transport, LongSupplier clock)
+		{
+			super(transport);
+			this.clock = clock;
+		}
+
 		/**
 		 * Fetch item analysis from the API asynchronously. Served from the per-item
 		 * cache while fresh; concurrent requests for the same item share one call.
@@ -509,7 +397,7 @@ public final class Endpoints
 			CachedAnalysis cached = analysisCache.get(itemId);
 			if (cached != null && !cached.isExpired(clock.getAsLong()))
 			{
-				return CompletableFuture.completedFuture(cached.getAnalysis());
+				return CompletableFuture.completedFuture(cached.analysis);
 			}
 
 			CompletableFuture<FlipAnalysis> future = inFlightAnalysis.computeIfAbsent(itemId, this::fetchItemAnalysis);
@@ -520,7 +408,7 @@ public final class Endpoints
 		private CompletableFuture<FlipAnalysis> fetchItemAnalysis(int itemId)
 		{
 			Request.Builder requestBuilder =
-				request(transport, String.format("/analysis/%d?timeframe=1h", itemId)).get();
+				request(String.format("/analysis/%d?timeframe=1h", itemId)).get();
 
 			String economy = transport.currentEconomy();
 			return transport.executeAuthenticatedAsync(requestBuilder, jsonData ->
@@ -532,8 +420,9 @@ public final class Endpoints
 				FlipAnalysis analysis = transport.parse(jsonData, FlipAnalysis.class);
 				if (analysis != null)
 				{
-					removeExpiredCacheEntries();
-					analysisCache.put(itemId, new CachedAnalysis(analysis, clock.getAsLong()));
+					long now = clock.getAsLong();
+					analysisCache.values().removeIf(entry -> entry.isExpired(now));
+					analysisCache.put(itemId, new CachedAnalysis(analysis, now));
 				}
 				return analysis;
 			});
@@ -552,10 +441,7 @@ public final class Endpoints
 			appendFilterParams(urlBuilder, minProfit, minVolume);
 			appendFavoritesOnly(urlBuilder, favoritesOnly);
 
-			Request.Builder requestBuilder = request(transport, urlBuilder.toString()).get();
-
-			return transport.executeAuthenticatedAsync(requestBuilder, jsonData ->
-				transport.parse(jsonData, FlipFinderResponse.class));
+			return fetch(request(urlBuilder.toString()), FlipFinderResponse.class);
 		}
 
 		/**
@@ -651,10 +537,7 @@ public final class Endpoints
 			appendInventoryGp(urlBuilder, inventoryGp);
 			appendFavoritesOnly(urlBuilder, favoritesOnly);
 
-			Request.Builder requestBuilder = request(transport, urlBuilder.toString()).get();
-
-			return transport.executeAuthenticatedAsync(requestBuilder, jsonData ->
-				transport.parse(jsonData, PluginSyncResponse.class));
+			return fetch(request(urlBuilder.toString()), PluginSyncResponse.class);
 		}
 
 		/**
@@ -670,10 +553,7 @@ public final class Endpoints
 			body.addProperty(JSON_KEY_RSN, rsn);
 			body.addProperty("inventory_gp", inventoryGp);
 
-			Request.Builder requestBuilder = post(transport, "/rsn/capital", body);
-
-			return transport.executeAuthenticatedAsync(requestBuilder, jsonData -> Boolean.TRUE)
-				.exceptionally(e -> false);
+			return confirm(post("/rsn/capital", body), "push capital");
 		}
 
 		/**
@@ -682,32 +562,7 @@ public final class Endpoints
 		 */
 		public CompletableFuture<FlipAdjustmentResponse> getFlipAdjustmentAsync(FlipAdjustmentRequest req)
 		{
-			JsonObject jsonBody = new JsonObject();
-			jsonBody.addProperty(JSON_KEY_ITEM_ID, req.itemId);
-			jsonBody.addProperty("is_buy_offer", req.isBuyOffer);
-			jsonBody.addProperty("offer_price", req.offerPrice);
-			jsonBody.addProperty("average_buy_price", req.averageBuyPrice);
-			jsonBody.addProperty("minutes_since_offer", req.minutesSinceOffer);
-			jsonBody.addProperty("adjustment_count", req.adjustmentCount);
-			jsonBody.addProperty("quantity_filled", req.quantityFilled);
-			jsonBody.addProperty("total_quantity", req.totalQuantity);
-			if (req.timeframe != null)
-			{
-				jsonBody.addProperty("timeframe", req.timeframe);
-			}
-			if (req.rsn != null)
-			{
-				jsonBody.addProperty(JSON_KEY_RSN, req.rsn);
-			}
-			if (req.style != null)
-			{
-				jsonBody.addProperty("style", req.style);
-			}
-
-			Request.Builder requestBuilder = post(transport, "/flips/adjustment", jsonBody);
-
-			return transport.executeAuthenticatedAsync(requestBuilder, jsonData ->
-				transport.parse(jsonData, FlipAdjustmentResponse.class));
+			return fetch(post("/flips/adjustment", gson.toJsonTree(req)), FlipAdjustmentResponse.class);
 		}
 
 		/**
@@ -728,15 +583,6 @@ public final class Endpoints
 		}
 
 		/**
-		 * Removes expired entries from the cache
-		 */
-		private void removeExpiredCacheEntries()
-		{
-			long now = clock.getAsLong();
-			analysisCache.entrySet().removeIf(entry -> entry.getValue().isExpired(now));
-		}
-
-		/**
 		 * Inner class to store cached analysis with timestamp
 		 */
 		private static class CachedAnalysis
@@ -750,11 +596,6 @@ public final class Endpoints
 				this.timestamp = now;
 			}
 
-			FlipAnalysis getAnalysis()
-			{
-				return analysis;
-			}
-
 			boolean isExpired(long now)
 			{
 				return now - timestamp > CACHE_DURATION_MS;
@@ -766,8 +607,7 @@ public final class Endpoints
 	 * Market-data endpoints: wiki real-time prices and per-item daily volume.
 	 * Owns the wiki-price and daily-volume caches plus their in-flight dedup.
 	 */
-	@Slf4j
-	public static class MarketDataEndpoints
+	public static class MarketDataEndpoints extends EndpointGroup
 	{
 		// In-memory cache of per-item 24h daily volume — short TTL so price-volume swings
 		// are picked up the next time the user opens a buy window, but long enough to
@@ -778,9 +618,6 @@ public final class Endpoints
 		// cache a persistent error (e.g. the endpoint missing on a stale API build)
 		// fires one request per frame. We back off for a minute, then retry.
 		private static final long DAILY_VOLUME_ERROR_CACHE_TTL_MS = 60_000;  // 1 minute
-
-		private final ApiHttpTransport transport;
-		private final Gson gson;
 
 		// Cache for wiki prices: itemId -> WikiPrice
 		private final Map<Integer, WikiPrice> wikiPriceCache = new ConcurrentHashMap<>();
@@ -797,8 +634,7 @@ public final class Endpoints
 
 		public MarketDataEndpoints(ApiHttpTransport transport)
 		{
-			this.transport = transport;
-			this.gson = transport.getGson();
+			super(transport);
 		}
 
 		public void clearCache()
@@ -856,7 +692,7 @@ public final class Endpoints
 			lastWikiPriceFetch.set(now);
 			long epoch = wikiPriceEpoch.get();
 
-			Request.Builder requestBuilder = request(transport, "/plugin/prices").get();
+			Request.Builder requestBuilder = request("/plugin/prices").get();
 
 			CompletableFuture<Void> future = transport.executeAuthenticatedAsync(requestBuilder, jsonData ->
 			{
@@ -894,21 +730,13 @@ public final class Endpoints
 			}
 
 			// Clear expired entries before adding new ones to prevent unbounded growth
-			removeExpiredWikiPriceEntries();
+			wikiPriceCache.values().removeIf(WikiPrice::isExpired);
 
 			for (String key : data.keySet())
 			{
 				parseAndCacheItemPrice(key, data.getAsJsonObject(key));
 			}
 			log.debug("Updated wiki price cache with {} items", wikiPriceCache.size());
-		}
-
-		/**
-		 * Removes expired entries from the wiki price cache to prevent memory leaks
-		 */
-		private void removeExpiredWikiPriceEntries()
-		{
-			wikiPriceCache.entrySet().removeIf(entry -> entry.getValue().isExpired());
 		}
 
 		/**
@@ -958,10 +786,10 @@ public final class Endpoints
 		 */
 		public CompletableFuture<Integer> getDailyVolumeAsync(int itemId)
 		{
-			CachedDailyVolume cached = dailyVolumeCache.get(itemId);
-			if (cached != null && !cached.isExpired())
+			CompletableFuture<Integer> cached = peekCachedDailyVolume(itemId);
+			if (cached != null)
 			{
-				return CompletableFuture.completedFuture(cached.getVolume());
+				return cached;
 			}
 
 			return FlipSmartApiClient.dedupeInFlight(inFlightDailyVolume, itemId, () -> fetchDailyVolume(itemId));
@@ -971,7 +799,7 @@ public final class Endpoints
 		{
 			long epoch = wikiPriceEpoch.get();
 			Request.Builder requestBuilder =
-				request(transport, String.format("/items/%d/daily-volume", itemId)).get();
+				request(String.format("/items/%d/daily-volume", itemId)).get();
 
 			CompletableFuture<Integer> future = transport.executeAuthenticatedAsync(requestBuilder, jsonData ->
 			{
@@ -1005,14 +833,14 @@ public final class Endpoints
 		 * with the cached value when fresh, or {@code null} when not cached / expired.
 		 * Safe to call from the RuneLite client thread (no network I/O, no locks).
 		 */
-		public CompletableFuture<Integer> peekCachedDailyVolume(int itemId)
+		private CompletableFuture<Integer> peekCachedDailyVolume(int itemId)
 		{
 			CachedDailyVolume cached = dailyVolumeCache.get(itemId);
 			if (cached == null || cached.isExpired())
 			{
 				return null;
 			}
-			return CompletableFuture.completedFuture(cached.getVolume());
+			return CompletableFuture.completedFuture(cached.volume);
 		}
 
 		/**
@@ -1023,12 +851,8 @@ public final class Endpoints
 		 */
 		public Integer getCachedDailyVolume(int itemId)
 		{
-			CachedDailyVolume cached = dailyVolumeCache.get(itemId);
-			if (cached == null || cached.isExpired())
-			{
-				return null;
-			}
-			return cached.getVolume();
+			CompletableFuture<Integer> cached = peekCachedDailyVolume(itemId);
+			return cached == null ? null : cached.join();
 		}
 
 		private static class CachedDailyVolume
@@ -1044,37 +868,30 @@ public final class Endpoints
 				this.ttlMs = ttlMs;
 			}
 
-			Integer getVolume() { return volume; }
 			boolean isExpired() { return System.currentTimeMillis() - fetchedAt > ttlMs; }
 		}
 	}
 
 	/**
 	 * Batch offer-action and sell-price-check advice endpoints.
-	 *
-	 * The JSON body builders live as static helpers on {@link FlipSmartApiClient}
-	 * to preserve their existing package-visible test surface; this group delegates
-	 * to them so the wire format stays identical.
 	 */
-	@RequiredArgsConstructor
-	public static class OfferActionEndpoints
+	public static class OfferActionEndpoints extends EndpointGroup
 	{
-		private final ApiHttpTransport transport;
+		public OfferActionEndpoints(ApiHttpTransport transport)
+		{
+			super(transport);
+		}
 
 		public CompletableFuture<OfferAdviceBatchResponse> postOfferActionsBatchAsync(List<OfferAdviceRequest> reqs)
 		{
-			Request.Builder requestBuilder =
-				post(transport, "/flip-finder/active/offer-actions", FlipSmartApiClient.buildOfferActionsBody(reqs));
-			return transport.executeAuthenticatedAsync(requestBuilder, jsonData ->
-				transport.parse(jsonData, OfferAdviceBatchResponse.class));
+			JsonObject body = new JsonObject();
+			body.add("offers", gson.toJsonTree(reqs));
+			return fetch(post("/flip-finder/active/offer-actions", body), OfferAdviceBatchResponse.class);
 		}
 
 		public CompletableFuture<SellPriceCheckResponse> postSellPriceCheckAsync(SellPriceCheckRequest req)
 		{
-			Request.Builder requestBuilder =
-				post(transport, "/flip-finder/active/sell-price-check", FlipSmartApiClient.buildSellPriceCheckBody(req));
-			return transport.executeAuthenticatedAsync(requestBuilder, jsonData ->
-				transport.parse(jsonData, SellPriceCheckResponse.class));
+			return fetch(post("/flip-finder/active/sell-price-check", gson.toJsonTree(req)), SellPriceCheckResponse.class);
 		}
 	}
 
@@ -1082,41 +899,34 @@ public final class Endpoints
 	 * V9 short-timeframe price-target endpoints: first-listing sell suggestion and the
 	 * stateless re-adjustment ladder calc. Pricing/scenario math stays server-side.
 	 */
-	@Slf4j
-	@RequiredArgsConstructor
-	public static class PriceTargetEndpoints
+	public static class PriceTargetEndpoints extends EndpointGroup
 	{
-		private final ApiHttpTransport transport;
+		public PriceTargetEndpoints(ApiHttpTransport transport)
+		{
+			super(transport);
+		}
 
 		public CompletableFuture<PriceTargetResponse> getFirstListingAsync(int itemId, long buyPrice, long originalSellPrice, String rsn)
 		{
-			StringBuilder url = new StringBuilder(transport.getApiUrl())
-				.append("/price-targets/").append(itemId)
-				.append("?buy_price=").append(buyPrice)
-				.append("&original_sell_price=").append(originalSellPrice)
-				.append(rsnParam("&", rsn));
-			Request.Builder requestBuilder = new Request.Builder().url(url.toString()).get();
-			return transport.executeAuthenticatedAsync(requestBuilder, jsonData ->
-				transport.parse(jsonData, PriceTargetResponse.class));
+			return fetch(request("/price-targets/" + itemId + "?buy_price=" + buyPrice
+				+ "&original_sell_price=" + originalSellPrice + rsnParam("&", rsn)), PriceTargetResponse.class);
 		}
 
-		public CompletableFuture<ReadjustmentResponse> postReadjustmentAsync(int itemId, JsonObject body)
+		public CompletableFuture<ReadjustmentResponse> postReadjustmentAsync(int itemId, ReadjustmentRequest body)
 		{
-			Request.Builder requestBuilder =
-				post(transport, String.format("/price-targets/%d/readjustment", itemId), body);
-			return transport.executeAuthenticatedAsync(requestBuilder, jsonData ->
-				transport.parse(jsonData, ReadjustmentResponse.class));
+			return fetch(post(String.format("/price-targets/%d/readjustment", itemId), gson.toJsonTree(body)), ReadjustmentResponse.class);
 		}
 	}
 
 	/**
 	 * Trade Station slot-push endpoint (warms the web "Import from RuneLite" cache).
 	 */
-	@Slf4j
-	@RequiredArgsConstructor
-	public static class TradeStationEndpoints
+	public static class TradeStationEndpoints extends EndpointGroup
 	{
-		private final ApiHttpTransport transport;
+		public TradeStationEndpoints(ApiHttpTransport transport)
+		{
+			super(transport);
+		}
 
 		/**
 		 * Push the current open GE slot item IDs to the backend cache so the web
@@ -1128,40 +938,20 @@ public final class Endpoints
 		{
 			JsonObject body = new JsonObject();
 			body.addProperty(JSON_KEY_RSN, rsn);
-			JsonArray arr = new JsonArray();
-			for (Integer id : itemIds)
-			{
-				arr.add(id);
-			}
-			body.add("item_ids", arr);
+			body.add("item_ids", gson.toJsonTree(itemIds));
 
-			Request.Builder requestBuilder = post(transport, "/trade-station/runelite-slots", body);
-
-			return transport.executeAuthenticatedAsync(requestBuilder, jsonData -> Boolean.TRUE)
-				.exceptionally(e ->
-				{
-					log.debug("pushTradeStationSlotsAsync failed: {}", e.getMessage());
-					return false;
-				});
+			return confirm(post("/trade-station/runelite-slots", body), "push Trade Station slots");
 		}
 	}
 
 	/**
 	 * Transaction recording and history backfill endpoints.
 	 */
-	@Slf4j
-	public static class TransactionEndpoints
+	public static class TransactionEndpoints extends EndpointGroup
 	{
-		private static final String JSON_KEY_QUANTITY = "quantity";
-		private static final String JSON_KEY_PRICE_PER_ITEM = "price_per_item";
-
-		private final ApiHttpTransport transport;
-		private final Gson gson;
-
 		public TransactionEndpoints(ApiHttpTransport transport)
 		{
-			this.transport = transport;
-			this.gson = transport.getGson();
+			super(transport);
 		}
 
 		/**
@@ -1169,61 +959,21 @@ public final class Endpoints
 		 */
 		public CompletableFuture<Void> recordTransactionAsync(TransactionRequest request)
 		{
-			// Create JSON body
-			JsonObject jsonBody = new JsonObject();
-			jsonBody.addProperty(JSON_KEY_ITEM_ID, request.itemId);
+			JsonObject jsonBody = gson.toJsonTree(request).getAsJsonObject();
+			// Gson drops nulls, but the name goes on the wire even when it is unknown.
 			jsonBody.addProperty("item_name", request.itemName);
-			jsonBody.addProperty("is_buy", request.isBuy);
-			jsonBody.addProperty(JSON_KEY_QUANTITY, request.quantity);
-			jsonBody.addProperty(JSON_KEY_PRICE_PER_ITEM, request.pricePerItem);
-			if (request.geSlot != null)
+			if ("".equals(request.rsn))
 			{
-				jsonBody.addProperty("ge_slot", request.geSlot);
+				jsonBody.remove(JSON_KEY_RSN);
 			}
-			if (request.recommendedSellPrice != null)
+			if (request.totalQuantity != null && request.totalQuantity <= 0)
 			{
-				jsonBody.addProperty("recommended_sell_price", request.recommendedSellPrice);
-			}
-			if (request.rsn != null && !request.rsn.isEmpty())
-			{
-				jsonBody.addProperty(JSON_KEY_RSN, request.rsn);
-			}
-			if (request.totalQuantity != null && request.totalQuantity > 0)
-			{
-				jsonBody.addProperty("total_quantity", request.totalQuantity);
-			}
-			if (request.idempotencyKey != null)
-			{
-				jsonBody.addProperty("idempotency_key", request.idempotencyKey);
-			}
-			if (request.offerId != null)
-			{
-				jsonBody.addProperty("offer_id", request.offerId);
-			}
-			if (request.roundTripId != null)
-			{
-				jsonBody.addProperty("round_trip_id", request.roundTripId);
-			}
-			if (request.slotGeneration != null)
-			{
-				jsonBody.addProperty("slot_generation", request.slotGeneration);
-			}
-			if (request.timeframe != null)
-			{
-				jsonBody.addProperty("timeframe", request.timeframe);
+				jsonBody.remove("total_quantity");
 			}
 
-			Request.Builder requestBuilder = post(transport, "/transactions", jsonBody);
+			Request.Builder requestBuilder = post("/transactions", jsonBody);
 
-			return transport.executeAuthenticatedAsync(requestBuilder, jsonData ->
-			{
-				JsonObject responseObj = gson.fromJson(jsonData, JsonObject.class);
-				if (log.isDebugEnabled())
-				{
-					log.debug("Transaction recorded for {}: {}", request.rsn, responseObj.get("message").getAsString());
-				}
-				return null;
-			}).thenApply(v -> null);
+			return transport.executeAuthenticatedAsync(requestBuilder, jsonData -> null);
 		}
 
 		/**
@@ -1236,21 +986,9 @@ public final class Endpoints
 		{
 			JsonObject body = new JsonObject();
 			body.addProperty(JSON_KEY_RSN, rsn);
-			JsonArray arr = new JsonArray();
-			for (HistoryBackfillEntry e : entries)
-			{
-				JsonObject o = new JsonObject();
-				o.addProperty(JSON_KEY_ITEM_ID, e.itemId);
-				if (e.itemName != null) o.addProperty("item_name", e.itemName);
-				o.addProperty("is_buy", e.isBuy);
-				o.addProperty(JSON_KEY_QUANTITY, e.quantity);
-				o.addProperty(JSON_KEY_PRICE_PER_ITEM, e.pricePerItem);
-				if (e.offerId != null) o.addProperty("offer_id", e.offerId);
-				arr.add(o);
-			}
-			body.add("entries", arr);
+			body.add("entries", gson.toJsonTree(entries));
 
-			Request.Builder requestBuilder = post(transport, "/transactions/history-backfill-batch", body);
+			Request.Builder requestBuilder = post("/transactions/history-backfill-batch", body);
 
 			return transport.executeAuthenticatedAsync(requestBuilder, jsonData ->
 			{

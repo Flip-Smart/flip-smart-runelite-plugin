@@ -92,15 +92,6 @@ public class PlayerSessionFlipFinderSourcedTest
 	}
 
 	@Test
-	public void clearResetsSourcedItems()
-	{
-		PlayerSession session = new PlayerSession();
-		session.markFlipFinderSourced(100, T0);
-		session.clear();
-		assertEquals(0, session.retainAndCountFlipFinderActive(active(100), T0));
-	}
-
-	@Test
 	public void restoreReplacesSourcedItemsAndReStampsGrace()
 	{
 		PlayerSession session = new PlayerSession();

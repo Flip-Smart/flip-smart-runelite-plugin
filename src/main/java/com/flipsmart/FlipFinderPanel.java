@@ -152,7 +152,6 @@ public class FlipFinderPanel extends PluginPanel
 	private static final String DISCORD_INVITE_URL = "https://discord.gg/8CrcM9qYF9";
 
 	// Premium subscription link (update when dashboard URL is available)
-	private static final String SUBSCRIBE_LINK = "https://flipsmart.net/dashboard";
 	private static final String SUBSCRIBE_MESSAGE = "Subscribe to Premium for all slots & RSNs";
 
 	// FlipSmart website links (header). Authenticated users land on the dashboard.
@@ -247,7 +246,6 @@ public class FlipFinderPanel extends PluginPanel
 	@Getter
 	private transient FocusedFlip currentFocus = null;
 	private transient JPanel currentFocusedPanel = null;
-	private transient int currentFocusedItemId = -1;
 	@Setter
 	private transient Consumer<FocusedFlip> onFocusChanged;
 
@@ -300,47 +298,9 @@ public class FlipFinderPanel extends PluginPanel
 		// Restore the persisted "flip only from favorites" toggle
 		this.flipOnlyFavorites = loadFlipOnlyFavorites();
 
-		// Initialize flip style dropdown so it's available for both panels
-		flipStyleDropdown = new JComboBox<>(FlipSmartConfig.FlipStyle.values());
-		flipStyleDropdown.setFocusable(false);
-		flipStyleDropdown.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-		flipStyleDropdown.setForeground(Color.WHITE);
-		// Load saved flip style from config
-		flipStyleDropdown.setSelectedItem(config.flipStyle());
-		flipStyleDropdown.addActionListener(e -> {
-			// Save selection to config
-			FlipSmartConfig.FlipStyle selectedStyle = (FlipSmartConfig.FlipStyle) flipStyleDropdown.getSelectedItem();
-			if (selectedStyle != null)
-			{
-				configManager.setConfiguration(CONFIG_GROUP, CONFIG_KEY_FLIP_STYLE, selectedStyle);
-			}
-			// Refresh recommendations when flip style changes
-			if (apiClient.isAuthenticated())
-			{
-				refresh();
-			}
-		});
-
-		// Initialize flip timeframe dropdown
-		flipTimeframeDropdown = new JComboBox<>(FlipSmartConfig.FlipTimeframe.values());
-		flipTimeframeDropdown.setFocusable(false);
-		flipTimeframeDropdown.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-		flipTimeframeDropdown.setForeground(Color.WHITE);
-		// Load saved flip timeframe from config
-		flipTimeframeDropdown.setSelectedItem(config.flipTimeframe());
-		flipTimeframeDropdown.addActionListener(e -> {
-			// Save selection to config
-			FlipSmartConfig.FlipTimeframe selectedTimeframe = (FlipSmartConfig.FlipTimeframe) flipTimeframeDropdown.getSelectedItem();
-			if (selectedTimeframe != null)
-			{
-				configManager.setConfiguration(CONFIG_GROUP, CONFIG_KEY_FLIP_TIMEFRAME, selectedTimeframe);
-			}
-			// Refresh recommendations when timeframe changes
-			if (apiClient.isAuthenticated())
-			{
-				refresh();
-			}
-		});
+		flipStyleDropdown = settingsDropdown(FlipSmartConfig.FlipStyle.values(), config.flipStyle(), CONFIG_KEY_FLIP_STYLE);
+		flipTimeframeDropdown = settingsDropdown(FlipSmartConfig.FlipTimeframe.values(), config.flipTimeframe(),
+			CONFIG_KEY_FLIP_TIMEFRAME);
 
 		setLayout(new BorderLayout());
 		setBackground(ColorScheme.DARK_GRAY_COLOR);
@@ -365,6 +325,28 @@ public class FlipFinderPanel extends PluginPanel
 
 		// Check if already authenticated and switch to main panel if so
 		loginPanel.checkAuthenticationAndShow();
+	}
+
+	/** A dropdown that saves its selection under {@code key} and refreshes the suggestions. */
+	private <T> JComboBox<T> settingsDropdown(T[] values, T selected, String key)
+	{
+		JComboBox<T> dropdown = new JComboBox<>(values);
+		dropdown.setFocusable(false);
+		dropdown.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		dropdown.setForeground(Color.WHITE);
+		dropdown.setSelectedItem(selected);
+		dropdown.addActionListener(e ->
+		{
+			if (dropdown.getSelectedItem() != null)
+			{
+				configManager.setConfiguration(CONFIG_GROUP, key, dropdown.getSelectedItem());
+			}
+			if (apiClient.isAuthenticated())
+			{
+				refresh();
+			}
+		});
+		return dropdown;
 	}
 
 	/**
@@ -731,32 +713,16 @@ public class FlipFinderPanel extends PluginPanel
 			if (selectedIndex == TAB_ACTIVE_FLIPS)
 			{
 				startActiveFlipsPriceTimer();
-			}
-			else
-			{
-				stopActiveFlipsPriceTimer();
-			}
-			if (selectedIndex == TAB_ACTIVE_FLIPS)
-			{
 				// Tab selection is a render trigger: re-derive from the store projection.
 				renderActiveFlips();
+				return;
 			}
-			else if (selectedIndex == TAB_COMPLETED)
+			stopActiveFlipsPriceTimer();
+			if (selectedIndex == TAB_COMPLETED)
 			{
 				// Switched to Completed Flips tab — fetch 30-day aggregate stats
 				String rsn = plugin.getCurrentRsnSafe().orElse(null);
-				apiClient.getFlipStatisticsAsync(30, rsn).thenAccept(stats ->
-				{
-					SwingUtilities.invokeLater(() ->
-					{
-						if (stats != null)
-						{
-							statusLabel.setText(String.format("%d flips (30d) | %s profit",
-								stats.getTotalFlips(),
-								PanelFormat.formatGP(stats.getTotalProfit())));
-						}
-					});
-				});
+				apiClient.getFlipStatisticsAsync(30, rsn).thenAccept(this::applyStatisticsResponse);
 			}
 			else if (selectedIndex == TAB_RECOMMENDED && !currentRecommendations.isEmpty())
 			{
@@ -778,14 +744,7 @@ public class FlipFinderPanel extends PluginPanel
 		subscribeLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
 		subscribeLabel.setToolTipText("Click to subscribe to Premium");
 		subscribeLabel.setVisible(false); // Hidden until we confirm non-premium status
-		subscribeLabel.addMouseListener(new MouseAdapter()
-		{
-			@Override
-			public void mouseClicked(MouseEvent e)
-			{
-				LinkBrowser.browse(SUBSCRIBE_LINK);
-			}
-		});
+		onIconClick(subscribeLabel, () -> LinkBrowser.browse(WEBSITE_DASHBOARD_URL));
 
 		JLabel websiteLink = externalLink("Website", new Color(100, 180, 255),
 			"Visit our website to view your flips and track your performance", "https://flipsmart.net");
@@ -819,14 +778,12 @@ public class FlipFinderPanel extends PluginPanel
 	private JSpinner minVolumeSpinner;
 
 	private void showItemContextMenu(int itemId, String itemName, JLabel starLabel,
-		Component invoker, int x, int y)
+		MouseEvent e, Runnable onDismiss)
 	{
-		showItemContextMenu(itemId, itemName, starLabel, invoker, x, y, false, null);
-	}
-
-	private void showItemContextMenu(int itemId, String itemName, JLabel starLabel,
-		Component invoker, int x, int y, boolean includeDismiss, Runnable onDismiss)
-	{
+		if (!e.isPopupTrigger())
+		{
+			return;
+		}
 		JPopupMenu menu = new JPopupMenu();
 		menu.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 
@@ -838,8 +795,7 @@ public class FlipFinderPanel extends PluginPanel
 		menu.addSeparator();
 
 		boolean favorited = isFavorite(favoriteItemIds, itemId);
-		boolean appendDismiss = includeDismiss && onDismiss != null;
-		List<String> labels = itemContextMenuLabels(favorited, appendDismiss);
+		List<String> labels = itemContextMenuLabels(favorited, onDismiss != null);
 		// Actions align positionally with the core three labels itemContextMenuLabels always returns;
 		// dismiss (when present) is always the fourth/last entry.
 		List<Runnable> actions = List.of(
@@ -849,17 +805,17 @@ public class FlipFinderPanel extends PluginPanel
 
 		for (int i = 0; i < labels.size(); i++)
 		{
-			if (appendDismiss && i == labels.size() - 1)
+			if (i == actions.size())
 			{
 				menu.addSeparator();
 			}
 			JMenuItem menuItem = new JMenuItem(labels.get(i));
 			Runnable action = i < actions.size() ? actions.get(i) : onDismiss;
-			menuItem.addActionListener(e -> action.run());
+			menuItem.addActionListener(ev -> action.run());
 			menu.add(menuItem);
 		}
 
-		menu.show(invoker, x, y);
+		menu.show(e.getComponent(), e.getX(), e.getY());
 	}
 
 	private void showSettingsPopout(JComponent anchor)
@@ -1102,7 +1058,7 @@ public class FlipFinderPanel extends PluginPanel
 	private void cancelFilterDebounce(String key)
 	{
 		Timer existing = filterSettingDebounceTimers.get(key);
-		if (existing != null && existing.isRunning())
+		if (existing != null)
 		{
 			existing.stop();
 		}
@@ -1112,11 +1068,7 @@ public class FlipFinderPanel extends PluginPanel
 	// into a single config save + re-populate after the user pauses.
 	private void applyFilterSettingDebounced(String key, int value)
 	{
-		Timer existing = filterSettingDebounceTimers.get(key);
-		if (existing != null && existing.isRunning())
-		{
-			existing.stop();
-		}
+		cancelFilterDebounce(key);
 
 		Timer timer = new Timer(FILTER_SETTING_DEBOUNCE_MS, e -> applyFilterSetting(key, value));
 		timer.setRepeats(false);
@@ -1296,25 +1248,15 @@ public class FlipFinderPanel extends PluginPanel
 		final int completedScrollPos = getScrollPosition(completedFlipsScrollPane);
 
 		// Recommendation parameters mirror the standalone /flip-finder call.
-		Long cashStack = getCashStack();
-		int limit = Math.max(1, Math.min(50, config.flipFinderLimit()));
-		FlipSmartConfig.FlipStyle selectedStyle = (FlipSmartConfig.FlipStyle) flipStyleDropdown.getSelectedItem();
-		String flipStyle = selectedStyle != null
-			? selectedStyle.getApiValue() : FlipSmartConfig.FlipStyle.BALANCED.getApiValue();
-		FlipSmartConfig.FlipTimeframe selectedTimeframe =
-			(FlipSmartConfig.FlipTimeframe) flipTimeframeDropdown.getSelectedItem();
-		String timeframe = (selectedTimeframe != null && selectedTimeframe.isTimeframeBased())
-			? selectedTimeframe.getApiValue() : null;
 		// Seed only on manual refresh for variety; auto-refresh keeps items stable.
 		Integer randomSeed = shuffleSuggestions ? ThreadLocalRandom.current().nextInt() : null;
 		String rsn = plugin.getCurrentRsnSafe().orElse(null);
-		Integer filledSlots = getFilledSlots();
 
 		final boolean applyRecs = applyRecommendations;
 		boolean favoritesOnly = resolveFavoritesOnly(flipOnlyFavorites, plugin.isPremium());
 		long epoch = economyEpoch();
-		apiClient.getPluginSyncAsync(cashStack, getInventoryGp(), flipStyle, limit, randomSeed, timeframe, rsn,
-			filledSlots, plugin.isMembersWorld(), favoritesOnly).thenAccept(sync ->
+		apiClient.getPluginSyncAsync(getCashStack(), getInventoryGp(), selectedStyleValue(), recommendationLimit(), randomSeed,
+			selectedTimeframeValue(), rsn, getFilledSlots(), plugin.isMembersWorld(), favoritesOnly).thenAccept(sync ->
 		{
 			if (economyChangedSince(epoch))
 			{
@@ -1467,10 +1409,7 @@ public class FlipFinderPanel extends PluginPanel
 				renderSessionStats();
 			});
 		}
-		if (!sessionStatsTimer.isRunning())
-		{
-			sessionStatsTimer.start();
-		}
+		sessionStatsTimer.start();
 	}
 
 	/**
@@ -1484,15 +1423,12 @@ public class FlipFinderPanel extends PluginPanel
 			activeFlipsPriceTimer = new Timer(ACTIVE_FLIPS_PRICE_REFRESH_MS,
 				e -> runActiveFlipsPriceRefresh());
 		}
-		if (!activeFlipsPriceTimer.isRunning())
-		{
-			activeFlipsPriceTimer.start();
-		}
+		activeFlipsPriceTimer.start();
 	}
 
 	private void stopActiveFlipsPriceTimer()
 	{
-		if (activeFlipsPriceTimer != null && activeFlipsPriceTimer.isRunning())
+		if (activeFlipsPriceTimer != null)
 		{
 			activeFlipsPriceTimer.stop();
 		}
@@ -1549,10 +1485,6 @@ public class FlipFinderPanel extends PluginPanel
 
 	private void updateRefreshCountdownLabel()
 	{
-		if (refreshCountdownLabel == null)
-		{
-			return;
-		}
 		// Read the scheduler's next-fire deadline — the single source of truth shared with
 		// the actual refresh trigger. Fall back to a full interval before the timer reports.
 		long nextRefreshAt = plugin.getNextFlipFinderRefreshAtMillis();
@@ -1568,11 +1500,9 @@ public class FlipFinderPanel extends PluginPanel
 	}
 
 	/**
-	 * Refresh recommended flips
-	 *
-	 * @param shuffleSuggestions if true, randomizes suggestions within quality tiers
+	 * Refresh recommended flips, with a random seed so the suggestions vary.
 	 */
-	private void refreshRecommendations(boolean shuffleSuggestions)
+	private void refreshRecommendations()
 	{
 		resetRefreshCadence();
 		// Save scroll position before refresh
@@ -1596,36 +1526,14 @@ public class FlipFinderPanel extends PluginPanel
 		// Don't clear container yet - keep showing old recommendations until new data arrives
 		// This prevents the UI flash when recommendations disappear and reappear
 
-		// Fetch recommendations asynchronously
-		Long cashStack = getCashStack();
-		int limit = Math.max(1, Math.min(50, config.flipFinderLimit()));
-
-		// Get selected flip style
-		FlipSmartConfig.FlipStyle selectedStyle = (FlipSmartConfig.FlipStyle) flipStyleDropdown.getSelectedItem();
-		String flipStyle = selectedStyle != null ? selectedStyle.getApiValue() : FlipSmartConfig.FlipStyle.BALANCED.getApiValue();
-
-		// Get selected timeframe (null for Active mode)
-		FlipSmartConfig.FlipTimeframe selectedTimeframe = (FlipSmartConfig.FlipTimeframe) flipTimeframeDropdown.getSelectedItem();
-		String timeframe = null;
-		if (selectedTimeframe != null && selectedTimeframe.isTimeframeBased())
-		{
-			timeframe = selectedTimeframe.getApiValue();
-		}
-
-		// Only generate random seed for manual refresh to get variety in suggestions
-		// Auto-refresh keeps same items so user can focus on setting up flips
-		Integer randomSeed = shuffleSuggestions ? ThreadLocalRandom.current().nextInt() : null;
-
 		// Pass RSN for RSN-level access enforcement
 		String rsn = plugin.getCurrentRsnSafe().orElse(null);
-
-		// Pass filled GE slots for strategy tier inference
-		Integer filledSlots = getFilledSlots();
 
 		// Use unified /flip-finder endpoint with all parameters
 		boolean favoritesOnly = resolveFavoritesOnly(flipOnlyFavorites, plugin.isPremium());
 		long epoch = economyEpoch();
-		apiClient.getFlipRecommendationsAsync(cashStack, flipStyle, limit, randomSeed, timeframe, rsn, filledSlots, plugin.isMembersWorld(), favoritesOnly).thenAccept(response ->
+		apiClient.getFlipRecommendationsAsync(getCashStack(), selectedStyleValue(), recommendationLimit(),
+			ThreadLocalRandom.current().nextInt(), selectedTimeframeValue(), rsn, getFilledSlots(), plugin.isMembersWorld(), favoritesOnly).thenAccept(response ->
 		{
 			handleRecommendationsResponse(response, scrollPos, epoch);
 		}).exceptionally(throwable ->
@@ -1644,10 +1552,27 @@ public class FlipFinderPanel extends PluginPanel
 	/**
 	 * Handle the recommendations response from either endpoint
 	 */
+	private int recommendationLimit()
+	{
+		return Math.max(1, Math.min(50, config.flipFinderLimit()));
+	}
+
+	private String selectedStyleValue()
+	{
+		FlipSmartConfig.FlipStyle style = (FlipSmartConfig.FlipStyle) flipStyleDropdown.getSelectedItem();
+		return (style != null ? style : FlipSmartConfig.FlipStyle.BALANCED).getApiValue();
+	}
+
+	/** Null for the Active style, which has no timeframe. */
+	private String selectedTimeframeValue()
+	{
+		FlipSmartConfig.FlipTimeframe timeframe = (FlipSmartConfig.FlipTimeframe) flipTimeframeDropdown.getSelectedItem();
+		return timeframe != null && timeframe.isTimeframeBased() ? timeframe.getApiValue() : null;
+	}
+
 	private long economyEpoch()
 	{
-		PlayerSession session = plugin.getSession();
-		return session != null ? session.getEconomyEpoch() : 0L;
+		return plugin.getSession().getEconomyEpoch();
 	}
 
 	/** True when the player has switched between main and Hardcore since {@code epoch}. */
@@ -1678,18 +1603,12 @@ public class FlipFinderPanel extends PluginPanel
 
 	private boolean isHardcoreWorld()
 	{
-		PlayerSession session = plugin.getSession();
-		return session != null && session.isHardcoreWorld();
+		return plugin.isHardcoreWorld();
 	}
 
 	private SessionClock sessionClock()
 	{
 		return sessionClocks.current(isHardcoreWorld(), System.currentTimeMillis());
-	}
-
-	private void handleRecommendationsResponse(FlipFinderResponse response, int scrollPos)
-	{
-		handleRecommendationsResponse(response, scrollPos, economyEpoch());
 	}
 
 	private void handleRecommendationsResponse(FlipFinderResponse response, int scrollPos, long epoch)
@@ -1742,8 +1661,7 @@ public class FlipFinderPanel extends PluginPanel
 
 			// If free user has hit their Flip Finder item cap, show the limit message over
 			// recommendations but keep currentRecommendations populated so auto-flip can still use them
-			PlayerSession session = plugin.getSession();
-			if (session != null && plugin.isFlipFinderLimitReached())
+			if (plugin.isFlipFinderLimitReached())
 			{
 				showSlotLimitMessage();
 			}
@@ -1880,7 +1798,7 @@ public class FlipFinderPanel extends PluginPanel
 	 * enriched by itemId) plus the store-derived pending buys, renders both,
 	 * and updates the header. Runs on the EDT.
 	 */
-	private void renderActiveFlips()
+	public void renderActiveFlips()
 	{
 		if (!SwingUtilities.isEventDispatchThread())
 		{
@@ -1901,16 +1819,6 @@ public class FlipFinderPanel extends PluginPanel
 	}
 	
 	/**
-	 * Update pending orders display (called when GE offers change)
-	 * @param pendingOrders the list of pending orders (used to trigger refresh)
-	 */
-	@SuppressWarnings("unused")
-	public void updatePendingOrders(List<PendingOrder> pendingOrders)
-	{
-		redisplayActiveFlipsLocally();
-	}
-
-	/**
 	 * Reflect a GE offer state change in the Active Flips tab immediately, using only
 	 * data the plugin already holds. Every non-terminal event re-derives the whole tab
 	 * from the offer-store projection — the store already carries the collected/live
@@ -1922,16 +1830,10 @@ public class FlipFinderPanel extends PluginPanel
 		{
 			return;
 		}
-		redisplayActiveFlipsLocally();
+		renderActiveFlips();
 		// A fill or lifecycle change moves the unsold quantity, which is derived locally — so
 		// recompute now rather than letting the session figures wait on the next API refresh.
 		recomputeSessionProfitBase();
-	}
-
-	/** Rebuild the Active Flips tab from the store projection — no list/aggregate API calls. */
-	private void redisplayActiveFlipsLocally()
-	{
-		renderActiveFlips();
 	}
 
 	/**
@@ -2003,15 +1905,9 @@ public class FlipFinderPanel extends PluginPanel
 	 */
 	private void showNoCompletedFlips()
 	{
-		completedFlipsListContainer.removeAll();
-		completedFlipsListContainer.add(createEmptyStatePanel(
-			"No completed flips",
-			"<html><center>Complete your first flip to see<br>it here! Buy and sell items to<br>track your profits</center></html>",
-			60
-		));
+		showEmptyState(completedFlipsListContainer, "No completed flips",
+			"<html><center>Complete your first flip to see<br>it here! Buy and sell items to<br>track your profits</center></html>", 60);
 		statusLabel.setText("0 completed flips");
-		completedFlipsListContainer.revalidate();
-		completedFlipsListContainer.repaint();
 	}
 
 	/**
@@ -2137,14 +2033,7 @@ public class FlipFinderPanel extends PluginPanel
 			tab.setBorder(tabBorder);
 			tab.setCursor(handCursor);
 			tab.setOpaque(true);
-			tab.addMouseListener(new MouseAdapter()
-			{
-				@Override
-				public void mouseClicked(MouseEvent e)
-				{
-					onSelect.accept(sort);
-				}
-			});
+			onIconClick(tab, () -> onSelect.accept(sort));
 			tabs.put(sort, tab);
 			row.add(tab);
 		}
@@ -2215,7 +2104,7 @@ public class FlipFinderPanel extends PluginPanel
 			@Override
 			public void mouseClicked(MouseEvent e)
 			{
-				boolean authed = apiClient != null && apiClient.isAuthenticated();
+				boolean authed = apiClient.isAuthenticated();
 				LinkBrowser.browse(authed ? WEBSITE_DASHBOARD_URL : WEBSITE_LANDING_URL);
 			}
 
@@ -2241,10 +2130,6 @@ public class FlipFinderPanel extends PluginPanel
 	 */
 	public void updateCashstackOverrideIndicator()
 	{
-		if (cashstackOverrideLabel == null)
-		{
-			return;
-		}
 
 		if (!config.cashstackOverrideEnabled())
 		{
@@ -2443,7 +2328,7 @@ public class FlipFinderPanel extends PluginPanel
 	 */
 	private void repopulateRecommendationsGated()
 	{
-		if (plugin.getSession() != null && plugin.isFlipFinderLimitReached())
+		if (plugin.isFlipFinderLimitReached())
 		{
 			showSlotLimitMessage();
 			return;
@@ -2459,15 +2344,7 @@ public class FlipFinderPanel extends PluginPanel
 	{
 		SwingUtilities.invokeLater(() ->
 		{
-			PlayerSession session = plugin.getSession();
-			if (session == null)
-			{
-				return;
-			}
-
-			boolean atLimit = plugin.isFlipFinderLimitReached();
-
-			if (atLimit)
+			if (plugin.isFlipFinderLimitReached())
 			{
 				showSlotLimitMessage();
 			}
@@ -2501,9 +2378,14 @@ public class FlipFinderPanel extends PluginPanel
 	 */
 	private void showErrorInContainer(JPanel container, String title, String message)
 	{
+		showEmptyState(container, title,
+			"<html><table width='160'><tr><td align='center'>" + message + "</td></tr></table></html>", 80);
+	}
+
+	private void showEmptyState(JPanel container, String title, String instruction, int topPadding)
+	{
 		container.removeAll();
-		String wrappedMessage = "<html><table width='160'><tr><td align='center'>" + message + "</td></tr></table></html>";
-		container.add(createEmptyStatePanel(title, wrappedMessage, 80));
+		container.add(createEmptyStatePanel(title, instruction, topPadding));
 		container.revalidate();
 		container.repaint();
 	}
@@ -2550,20 +2432,10 @@ public class FlipFinderPanel extends PluginPanel
 		statusLabel.setText(MSG_LOGIN_TO_RUNESCAPE);
 		
 		// Update all tabs with logged out message
-		recommendedListContainer.removeAll();
-		recommendedListContainer.add(createEmptyStatePanel(MSG_LOGIN_TO_RUNESCAPE, MSG_LOGIN_INSTRUCTION, 80));
-		recommendedListContainer.revalidate();
-		recommendedListContainer.repaint();
-		
-		activeFlipsListContainer.removeAll();
-		activeFlipsListContainer.add(createEmptyStatePanel(MSG_LOGIN_TO_RUNESCAPE, MSG_LOGIN_INSTRUCTION, 80));
-		activeFlipsListContainer.revalidate();
-		activeFlipsListContainer.repaint();
-		
-		completedFlipsListContainer.removeAll();
-		completedFlipsListContainer.add(createEmptyStatePanel(MSG_LOGIN_TO_RUNESCAPE, MSG_LOGIN_INSTRUCTION, 80));
-		completedFlipsListContainer.revalidate();
-		completedFlipsListContainer.repaint();
+		for (JPanel container : List.of(recommendedListContainer, activeFlipsListContainer, completedFlipsListContainer))
+		{
+			showEmptyState(container, MSG_LOGIN_TO_RUNESCAPE, MSG_LOGIN_INSTRUCTION, 80);
+		}
 
 		updatePremiumStatus();
 	}
@@ -2573,18 +2445,12 @@ public class FlipFinderPanel extends PluginPanel
 	 */
 	private void showNoActiveFlips()
 	{
-		activeFlipsListContainer.removeAll();
-		activeFlipsListContainer.add(createEmptyStatePanel(
-			"No active flips",
-			"<html><center>Buy items from the Recommended<br>tab to start tracking your flips</center></html>",
-			60
-		));
+		showEmptyState(activeFlipsListContainer, "No active flips",
+			"<html><center>Buy items from the Recommended<br>tab to start tracking your flips</center></html>", 60);
 		if (tabbedPane.getSelectedIndex() == TAB_ACTIVE_FLIPS)
 		{
 			statusLabel.setText("0 active flips");
 		}
-		activeFlipsListContainer.revalidate();
-		activeFlipsListContainer.repaint();
 	}
 
 	/**
@@ -2809,53 +2675,35 @@ public class FlipFinderPanel extends PluginPanel
 		favoritesPaginationRow = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 4));
 		favoritesPaginationRow.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 
-		Font navFont = new Font(FONT_ARIAL, Font.BOLD, 12);
-		Cursor handCursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR);
-
-		favoritesPrevPageLabel = new JLabel("<");
-		favoritesPrevPageLabel.setFont(navFont);
-		favoritesPrevPageLabel.setForeground(Color.WHITE);
-		favoritesPrevPageLabel.setCursor(handCursor);
-		favoritesPrevPageLabel.addMouseListener(new MouseAdapter()
-		{
-			@Override
-			public void mouseClicked(MouseEvent e)
-			{
-				if (favoritesPage > 0)
-				{
-					favoritesPage--;
-					populateFavorites();
-				}
-			}
-		});
+		favoritesPrevPageLabel = favoritesPager("<", -1);
 
 		favoritesPageLabel = new JLabel("Page 1/1");
 		favoritesPageLabel.setFont(new Font(FONT_ARIAL, Font.PLAIN, 11));
 		favoritesPageLabel.setForeground(COLOR_TEXT_DIM_GRAY);
 
-		favoritesNextPageLabel = new JLabel(">");
-		favoritesNextPageLabel.setFont(navFont);
-		favoritesNextPageLabel.setForeground(Color.WHITE);
-		favoritesNextPageLabel.setCursor(handCursor);
-		favoritesNextPageLabel.addMouseListener(new MouseAdapter()
-		{
-			@Override
-			public void mouseClicked(MouseEvent e)
-			{
-				int pages = Paginator.pageCount(currentFavorites.size(), FAVORITES_PAGE_SIZE);
-				if (favoritesPage < pages - 1)
-				{
-					favoritesPage++;
-					populateFavorites();
-				}
-			}
-		});
+		favoritesNextPageLabel = favoritesPager(">", 1);
 
 		favoritesPaginationRow.add(favoritesPrevPageLabel);
 		favoritesPaginationRow.add(favoritesPageLabel);
 		favoritesPaginationRow.add(favoritesNextPageLabel);
 		favoritesPaginationRow.setVisible(false);
 		return favoritesPaginationRow;
+	}
+
+	private JLabel favoritesPager(String text, int step)
+	{
+		JLabel label = CardWidgets.label(text, Color.WHITE, new Font(FONT_ARIAL, Font.BOLD, 12));
+		label.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		onIconClick(label, () ->
+		{
+			int page = favoritesPage + step;
+			if (page >= 0 && page < Paginator.pageCount(currentFavorites.size(), FAVORITES_PAGE_SIZE))
+			{
+				favoritesPage = page;
+				populateFavorites();
+			}
+		});
+		return label;
 	}
 
 	/** Update the "Page x/y" text, enable/disable prev/next, and hide the row for a single page. */
@@ -3006,10 +2854,7 @@ public class FlipFinderPanel extends PluginPanel
 
 			private void maybeShowMenu(MouseEvent e)
 			{
-				if (e.isPopupTrigger())
-				{
-					showItemContextMenu(rec.getItemId(), rec.getItemName(), starLabel, panel, e.getX(), e.getY());
-				}
+				showItemContextMenu(rec.getItemId(), rec.getItemName(), starLabel, e, null);
 			}
 
 			@Override
@@ -3092,11 +2937,6 @@ public class FlipFinderPanel extends PluginPanel
 	private HeaderPanels createItemHeaderPanels(int itemId, String itemName, Color bgColor)
 	{
 		return createItemHeaderPanels(itemId, itemName, bgColor, null, null);
-	}
-
-	private HeaderPanels createItemHeaderPanels(int itemId, String itemName, Color bgColor, JLabel trailingIcon)
-	{
-		return createItemHeaderPanels(itemId, itemName, bgColor, trailingIcon, null);
 	}
 
 	private HeaderPanels createItemHeaderPanels(int itemId, String itemName, Color bgColor,
@@ -3296,9 +3136,8 @@ public class FlipFinderPanel extends PluginPanel
 
 	private JLabel createStarIconLabel(int itemId)
 	{
-		boolean filled = isFavorite(favoriteItemIds, itemId);
-		JLabel star = iconLabel(PanelFormat.icon(filled ? "star_on" : "star_off"),
-			filled ? "Remove from favorites" : "Add to favorites");
+		JLabel star = iconLabel(PanelFormat.icon("star_off"), null);
+		updateStarLabel(star, itemId);
 		onIconClick(star, () -> handleStarClick(itemId, star));
 		return star;
 	}
@@ -3307,15 +3146,7 @@ public class FlipFinderPanel extends PluginPanel
 	{
 		boolean wasFavorite = isFavorite(favoriteItemIds, itemId);
 		// Optimistic flip of local state + icon.
-		if (wasFavorite)
-		{
-			favoriteItemIds.remove(itemId);
-		}
-		else
-		{
-			favoriteItemIds.add(itemId);
-		}
-		updateStarLabel(starLabel, itemId);
+		setFavorite(!wasFavorite, itemId, starLabel);
 
 		java.util.concurrent.CompletableFuture<Boolean> call = wasFavorite
 			? apiClient.removeFavoriteAsync(itemId)
@@ -3325,7 +3156,7 @@ public class FlipFinderPanel extends PluginPanel
 		{
 			if (!Boolean.TRUE.equals(success))
 			{
-				rollbackFavoriteToggle(wasFavorite, itemId, starLabel);
+				setFavorite(wasFavorite, itemId, starLabel);
 			}
 			else if (tabbedPane.getSelectedIndex() == TAB_RECOMMENDED && favoritesViewActive)
 			{
@@ -3334,15 +3165,14 @@ public class FlipFinderPanel extends PluginPanel
 		})).exceptionally(ex ->
 		{
 			log.warn("Favorite toggle failed for item {}", itemId, ex);
-			SwingUtilities.invokeLater(() -> rollbackFavoriteToggle(wasFavorite, itemId, starLabel));
+			SwingUtilities.invokeLater(() -> setFavorite(wasFavorite, itemId, starLabel));
 			return null;
 		});
 	}
 
-	/** Undo the optimistic favorite-toggle flip after a failed add/remove call. */
-	private void rollbackFavoriteToggle(boolean wasFavorite, int itemId, JLabel starLabel)
+	private void setFavorite(boolean favorite, int itemId, JLabel starLabel)
 	{
-		if (wasFavorite)
+		if (favorite)
 		{
 			favoriteItemIds.add(itemId);
 		}
@@ -3405,12 +3235,7 @@ public class FlipFinderPanel extends PluginPanel
 		}).exceptionally(ex -> {
 			log.warn("Failed to fetch blocklists: {}", ex.getMessage());
 			SwingUtilities.invokeLater(() -> {
-				JOptionPane.showMessageDialog(
-					FlipFinderPanel.this,
-					"Failed to load blocklists. Please try again.",
-					ERROR_DIALOG_TITLE,
-					JOptionPane.ERROR_MESSAGE
-				);
+				showErrorDialog("Failed to load blocklists. Please try again.");
 			});
 			return null;
 		});
@@ -3464,6 +3289,11 @@ public class FlipFinderPanel extends PluginPanel
 		}
 	}
 
+	private void showErrorDialog(String message)
+	{
+		JOptionPane.showMessageDialog(this, message, ERROR_DIALOG_TITLE, JOptionPane.ERROR_MESSAGE);
+	}
+
 	/**
 	 * Add an item to a blocklist via the API.
 	 */
@@ -3484,24 +3314,12 @@ public class FlipFinderPanel extends PluginPanel
 				}
 				else
 				{
-					JOptionPane.showMessageDialog(
-						FlipFinderPanel.this,
-						"Failed to block item. Please try again.",
-						ERROR_DIALOG_TITLE,
-						JOptionPane.ERROR_MESSAGE
-					);
+					showErrorDialog("Failed to block item. Please try again.");
 				}
 			});
 		}).exceptionally(ex -> {
 			log.warn("Failed to block item {}: {}", itemId, ex.getMessage());
-			SwingUtilities.invokeLater(() -> {
-				JOptionPane.showMessageDialog(
-					FlipFinderPanel.this,
-					"Failed to block item. Please try again.",
-					ERROR_DIALOG_TITLE,
-					JOptionPane.ERROR_MESSAGE
-				);
-			});
+			SwingUtilities.invokeLater(() -> showErrorDialog("Failed to block item. Please try again."));
 			return null;
 		});
 	}
@@ -3532,14 +3350,6 @@ public class FlipFinderPanel extends PluginPanel
 		}
 	}
 
-	/**
-	 * Get the current recommendations
-	 */
-	public List<FlipRecommendation> getCurrentRecommendations()
-	{
-		return new ArrayList<>(currentRecommendations);
-	}
-	
 	/**
 	 * Get the current active flips.
 	 *
@@ -3583,7 +3393,7 @@ public class FlipFinderPanel extends PluginPanel
 	 */
 	public void validateFocus()
 	{
-		if (currentFocusedItemId <= 0)
+		if (currentFocus == null)
 		{
 			return;
 		}
@@ -3596,9 +3406,9 @@ public class FlipFinderPanel extends PluginPanel
 		}
 
 		// Check if the focused item still exists in recommendations or active flips
-		if (!hasFlipForItem(currentFocusedItemId))
+		if (!hasFlipForItem(currentFocus.getItemId()))
 		{
-			log.debug("Clearing Flip Assist focus - item {} no longer in recommendations or active flips", currentFocusedItemId);
+			log.debug("Clearing Flip Assist focus - item {} no longer in recommendations or active flips", currentFocus.getItemId());
 			clearFocus();
 		}
 	}
@@ -3615,8 +3425,7 @@ public class FlipFinderPanel extends PluginPanel
 		}
 
 		// Block new buy-side flips when a free user has hit their Flip Finder item cap
-		PlayerSession session = plugin.getSession();
-		if (session != null && plugin.isFlipFinderLimitReached())
+		if (plugin.isFlipFinderLimitReached())
 		{
 			return;
 		}
@@ -3655,71 +3464,36 @@ public class FlipFinderPanel extends PluginPanel
 	{
 		// Prefer session — it carries any sell-price adjustments. The displayed
 		// cache is only a fallback when session hasn't been populated yet.
-		PlayerSession session = plugin.getSession();
-		Long sessionPrice = session != null ? session.getRecommendedPrice(flip.getItemId()) : null;
+		Long sessionPrice = plugin.getSession().getRecommendedPrice(flip.getItemId());
 		Long cachedSellPrice = (sessionPrice != null && sessionPrice > 0)
 			? sessionPrice
 			: displayedSellPrices.get(flip.getItemId());
-		int priceOffset = config.priceOffset();
-		
 		if (cachedSellPrice != null && cachedSellPrice > 0)
 		{
-			// Use the price that's already shown in the UI with offset applied
-			FocusedFlip newFocus = FocusedFlip.forSell(
-				flip.getItemId(),
-				flip.getItemName(),
-				cachedSellPrice,
-				sellQuantityFor(flip),
-				priceOffset,
-				flip.getAverageBuyPrice()
-			);
-			updateFocus(newFocus, panel);
+			updateFocus(sellFocus(flip, cachedSellPrice), panel);
+			return;
 		}
-		else
+		// Fallback: fetch market data if no cached price (shouldn't normally happen)
+		apiClient.getItemAnalysisAsync(flip.getItemId()).thenAccept(analysis ->
 		{
-			// Fallback: fetch market data if no cached price (shouldn't normally happen)
-			apiClient.getItemAnalysisAsync(flip.getItemId()).thenAccept(analysis ->
+			Long high = analysis != null && analysis.getCurrentPrices() != null
+				? analysis.getCurrentPrices().getHigh() : null;
+			Long smartSellPrice = SmartSellPricer.calculateSmartSellPrice(flip, high);
+			if (smartSellPrice == null || smartSellPrice <= 0)
 			{
-				Long currentMarketPrice = null;
-				Integer dailyVolume = null;
-				
-				if (analysis != null && analysis.getCurrentPrices() != null)
-				{
-					FlipAnalysis.CurrentPrices prices = analysis.getCurrentPrices();
-					currentMarketPrice = prices.getHigh();
-					
-					if (analysis.getLiquidity() != null && analysis.getLiquidity().getTotalVolumePerHour() != null)
-					{
-						dailyVolume = (int)(analysis.getLiquidity().getTotalVolumePerHour() * 24);
-					}
-				}
-				
-				// Calculate smart sell price
-				Long smartSellPrice = SmartSellPricer.calculateSmartSellPrice(flip, currentMarketPrice);
-				if (smartSellPrice == null || smartSellPrice <= 0)
-				{
-					return;
-				}
-				long sellPrice = smartSellPrice;
-				
-				// Cache this price for future use
-				displayedSellPrices.put(flip.getItemId(), sellPrice);
-				
-				// Create focused flip for selling with offset applied
-				FocusedFlip newFocus = FocusedFlip.forSell(
-					flip.getItemId(),
-					flip.getItemName(),
-					sellPrice,
-					sellQuantityFor(flip),
-					priceOffset,
-					flip.getAverageBuyPrice()
-				);
-				
-				SwingUtilities.invokeLater(() -> updateFocus(newFocus, panel));
-			});
-		}
+				return;
+			}
+			displayedSellPrices.put(flip.getItemId(), smartSellPrice);
+			SwingUtilities.invokeLater(() -> updateFocus(sellFocus(flip, smartSellPrice), panel));
+		});
 	}
-	
+
+	private FocusedFlip sellFocus(ActiveFlip flip, long sellPrice)
+	{
+		return FocusedFlip.forSell(flip.getItemId(), flip.getItemName(), sellPrice,
+			sellQuantityFor(flip), config.priceOffset(), flip.getAverageBuyPrice());
+	}
+
 	/**
 	 * Set a pending order as the current focus for Flip Assist (selling step)
 	 */
@@ -3756,31 +3530,22 @@ public class FlipFinderPanel extends PluginPanel
 			autoService.releaseOfferLock();
 		}
 
-		// Reset previous focused panel
-		if (currentFocusedPanel != null)
-		{
-			resetPanelStyle(currentFocusedPanel);
-		}
-		
 		// If clicking the same item, toggle off
 		if (currentFocus != null && currentFocus.getItemId() == newFocus.getItemId() 
 			&& currentFocus.getStep() == newFocus.getStep())
 		{
-			currentFocus = null;
-			currentFocusedPanel = null;
-			currentFocusedItemId = -1;
-			
-			if (onFocusChanged != null)
-			{
-				onFocusChanged.accept(null);
-			}
+			clearFocus();
 			return;
 		}
 		
+		if (currentFocusedPanel != null)
+		{
+			resetPanelStyle(currentFocusedPanel);
+		}
+
 		// Set new focus
 		currentFocus = newFocus;
 		currentFocusedPanel = panel;
-		currentFocusedItemId = newFocus.getItemId();
 		
 		// Update panel style to show focus
 		applyFocusedStyle(panel);
@@ -3880,7 +3645,6 @@ public class FlipFinderPanel extends PluginPanel
 		}
 		currentFocus = null;
 		currentFocusedPanel = null;
-		currentFocusedItemId = -1;
 		
 		if (onFocusChanged != null)
 		{
@@ -3909,7 +3673,6 @@ public class FlipFinderPanel extends PluginPanel
 		
 		// Set the focus state
 		currentFocus = focus;
-		currentFocusedItemId = focus.getItemId();
 		
 		// Note: We don't have a panel to highlight since this was set externally
 		// The Flip Assist overlay will show the focused item info
@@ -4031,11 +3794,8 @@ public class FlipFinderPanel extends PluginPanel
 
 			private void showContextMenu(MouseEvent e, ActiveFlip flip)
 			{
-				if (e.isPopupTrigger())
-				{
-					showItemContextMenu(flip.getItemId(), flip.getItemName(), header.starLabel,
-						e.getComponent(), e.getX(), e.getY(), true, () -> dismissActiveFlip(flip));
-				}
+				showItemContextMenu(flip.getItemId(), flip.getItemName(), header.starLabel, e,
+					() -> dismissActiveFlip(flip));
 			}
 		});
 
@@ -4148,23 +3908,10 @@ public class FlipFinderPanel extends PluginPanel
 		apiClient.getItemAnalysisAsync(flip.getItemId()).thenAccept(analysis ->
 			SwingUtilities.invokeLater(() ->
 			{
-				Long high = null;
-				Long low = null;
-				Integer buyLimit = null;
-				FlipAnalysis.Liquidity liquidity = null;
-				FlipAnalysis.Risk risk = null;
-
-				if (analysis != null)
-				{
-					buyLimit = analysis.getBuyLimit();
-					liquidity = analysis.getLiquidity();
-					risk = analysis.getRisk();
-					if (analysis.getCurrentPrices() != null)
-					{
-						high = analysis.getCurrentPrices().getHigh();
-						low = analysis.getCurrentPrices().getLow();
-					}
-				}
+				FlipAnalysis.CurrentPrices prices = analysis != null ? analysis.getCurrentPrices() : null;
+				Long high = prices != null ? prices.getHigh() : null;
+				Long low = prices != null ? prices.getLow() : null;
+				renderAnalysisRows(rows, analysis);
 
 				// Realized fills (sold-so-far) drive both Qty and Current Profit; compute once.
 				RealizedFlipProfit.Result realized = RealizedFlipProfit.compute(
@@ -4178,25 +3925,35 @@ public class FlipFinderPanel extends PluginPanel
 				Long flipSellPrice = resolveSmartSellPrice(flip, high, plugin.getSession());
 				applySmartSellSideEffects(flip, panels, flipSellPrice);
 
-				rows.set(CardRow.BUY_LIMIT, "Buy limit: " + PanelFormat.formatBuyLimit(analysis != null, buyLimit));
-
 				if (hasValidMarketPrices(high, low))
 				{
 					populateActiveFlipMarketRows(flip, panels, rows, low, high, flipSellPrice, realized, fullQty);
 				}
 				else
 				{
-					rows.set(CardRow.BUY_SELL, "Live Price: N/A");
-					rows.set(CardRow.LIVE_MARGIN, "Live Margin: N/A");
-					rows.set(CardRow.CURRENT_PROFIT, "Current Profit: N/A");
-					rows.set(CardRow.MAX_POTENTIAL, "Max Potential Profit: N/A");
-					rows.set(CardRow.TAX, "Tax: N/A");
+					clearMarketRows(rows);
 					panels.panel.setToolTipText(null);
 				}
-
-				updateLiquidityLabel(rows.get(CardRow.LIQUIDITY), liquidity);
-				updateRiskLabel(rows.get(CardRow.RISK), risk);
 			}));
+	}
+
+	/** The rows both position cards fill straight from the analysis payload. */
+	private void renderAnalysisRows(CardRows rows, FlipAnalysis analysis)
+	{
+		boolean loaded = analysis != null;
+		rows.set(CardRow.BUY_LIMIT, "Buy limit: "
+			+ PanelFormat.formatBuyLimit(loaded, loaded ? analysis.getBuyLimit() : null));
+		updateLiquidityLabel(rows.get(CardRow.LIQUIDITY), loaded ? analysis.getLiquidity() : null);
+		updateRiskLabel(rows.get(CardRow.RISK), loaded ? analysis.getRisk() : null);
+	}
+
+	private static void clearMarketRows(CardRows rows)
+	{
+		rows.set(CardRow.BUY_SELL, "Live Price: N/A");
+		rows.set(CardRow.LIVE_MARGIN, "Live Margin: N/A");
+		rows.set(CardRow.CURRENT_PROFIT, "Current Profit: N/A");
+		rows.set(CardRow.MAX_POTENTIAL, "Max Potential Profit: N/A");
+		rows.set(CardRow.TAX, "Tax: N/A");
 	}
 
 	private static boolean hasValidMarketPrices(Long high, Long low)
@@ -4271,9 +4028,7 @@ public class FlipFinderPanel extends PluginPanel
 			return;
 		}
 
-		FocusedFlip updatedFocus = FocusedFlip.forSell(
-			flip.getItemId(), flip.getItemName(), smartSellPrice,
-			sellQuantityFor(flip), config.priceOffset(), flip.getAverageBuyPrice());
+		FocusedFlip updatedFocus = sellFocus(flip, smartSellPrice);
 		// Re-pushing an unchanged focus clears the overlay's active prompt and re-writes
 		// the GE search varp, so a periodic refresh must not do it.
 		if (updatedFocus.equals(currentFocus))
@@ -4417,27 +4172,12 @@ public class FlipFinderPanel extends PluginPanel
 		apiClient.getItemAnalysisAsync(pending.itemId).thenAccept(analysis ->
 			SwingUtilities.invokeLater(() ->
 			{
-				Long high = null;
-				Long low = null;
-				Integer buyLimit = null;
-				FlipAnalysis.Liquidity liquidity = null;
-				FlipAnalysis.Risk risk = null;
+				FlipAnalysis.CurrentPrices prices = analysis != null ? analysis.getCurrentPrices() : null;
+				Long high = prices != null ? prices.getHigh() : null;
+				Long low = prices != null ? prices.getLow() : null;
+				renderAnalysisRows(rows, analysis);
 
-				if (analysis != null)
-				{
-					buyLimit = analysis.getBuyLimit();
-					liquidity = analysis.getLiquidity();
-					risk = analysis.getRisk();
-					if (analysis.getCurrentPrices() != null)
-					{
-						high = analysis.getCurrentPrices().getHigh();
-						low = analysis.getCurrentPrices().getLow();
-					}
-				}
-
-				rows.set(CardRow.BUY_LIMIT, "Buy limit: " + PanelFormat.formatBuyLimit(analysis != null, buyLimit));
-
-				if (high != null && high > 0 && low != null && low > 0)
+				if (hasValidMarketPrices(high, low))
 				{
 					long margin = high - low;
 					double roi = (margin * 100.0) / low;
@@ -4448,9 +4188,7 @@ public class FlipFinderPanel extends PluginPanel
 				}
 				else
 				{
-					rows.set(CardRow.BUY_SELL, "Live Price: N/A");
-					rows.set(CardRow.LIVE_MARGIN, "Live Margin: N/A");
-					rows.set(CardRow.TAX, "Tax: N/A");
+					clearMarketRows(rows);
 				}
 
 				// Max Potential Profit for the pending buy: (sell - buy - tax) x ordered qty,
@@ -4464,9 +4202,6 @@ public class FlipFinderPanel extends PluginPanel
 					maxPotentialProfit = (sellPrice - pending.pricePerItem - sellTax) * pending.quantity;
 				}
 				rows.set(CardRow.MAX_POTENTIAL, PanelFormat.maxPotentialProfitHtml(maxPotentialProfit));
-
-				updateLiquidityLabel(rows.get(CardRow.LIQUIDITY), liquidity);
-				updateRiskLabel(rows.get(CardRow.RISK), risk);
 			}));
 	}
 	
@@ -4504,14 +4239,7 @@ public class FlipFinderPanel extends PluginPanel
 		label.setToolTipText(tip.append("Click to edit this trade on the website.").toString());
 		label.setCursor(new Cursor(Cursor.HAND_CURSOR));
 		final int flipId = flip.getId();
-		label.addMouseListener(new MouseAdapter()
-		{
-			@Override
-			public void mouseClicked(MouseEvent e)
-			{
-				LinkBrowser.browse(FLIP_EDIT_URL + flipId);
-			}
-		});
+		onIconClick(label, () -> LinkBrowser.browse(FLIP_EDIT_URL + flipId));
 		return label;
 	}
 
@@ -4660,11 +4388,7 @@ public class FlipFinderPanel extends PluginPanel
 
 			private void maybeShowCompletedMenu(MouseEvent e)
 			{
-				if (e.isPopupTrigger())
-				{
-					showItemContextMenu(flip.getItemId(), flip.getItemName(), completedStarLabel,
-						e.getComponent(), e.getX(), e.getY());
-				}
+				showItemContextMenu(flip.getItemId(), flip.getItemName(), completedStarLabel, e, null);
 			}
 		});
 
@@ -4705,12 +4429,7 @@ public class FlipFinderPanel extends PluginPanel
 					}
 					else
 					{
-						JOptionPane.showMessageDialog(
-							this,
-							"Failed to dismiss active flip. Please try again.",
-							ERROR_DIALOG_TITLE,
-							JOptionPane.ERROR_MESSAGE
-						);
+						showErrorDialog("Failed to dismiss active flip. Please try again.");
 					}
 				});
 			});
@@ -4722,10 +4441,6 @@ public class FlipFinderPanel extends PluginPanel
 	 */
 	private int getScrollPosition(JScrollPane scrollPane)
 	{
-		if (scrollPane == null || scrollPane.getVerticalScrollBar() == null)
-		{
-			return 0;
-		}
 		return scrollPane.getVerticalScrollBar().getValue();
 	}
 	
@@ -4735,7 +4450,7 @@ public class FlipFinderPanel extends PluginPanel
 	 */
 	private void restoreScrollPosition(JScrollPane scrollPane, int position)
 	{
-		if (scrollPane == null || scrollPane.getVerticalScrollBar() == null || position <= 0)
+		if (position <= 0)
 		{
 			return;
 		}
@@ -4777,7 +4492,7 @@ public class FlipFinderPanel extends PluginPanel
 			service.setOnQueueAdvanced(this::repopulateRecommendationsGated);
 
 			// Wire skip-exhausted callback to fetch fresh recommendations
-			service.setOnQueueExhausted(() -> refreshRecommendations(true));
+			service.setOnQueueExhausted(this::refreshRecommendations);
 
 			service.start(new ArrayList<>(currentRecommendations));
 
@@ -4794,10 +4509,7 @@ public class FlipFinderPanel extends PluginPanel
 			// Start the 2-minute refresh timer
 			plugin.startAutoRecommendRefreshTimer();
 
-			autoRecommendButton.setBackground(COLOR_AUTO_RECOMMEND_ACTIVE);
-			autoRecommendButton.setForeground(Color.WHITE);
-			autoRecommendButton.setText("Auto");
-			skipButton.setVisible(true);
+			styleAutoRecommend(true);
 			log.debug("Auto-recommend enabled with {} recommendations", currentRecommendations.size());
 		}
 		else
@@ -4806,11 +4518,7 @@ public class FlipFinderPanel extends PluginPanel
 			service.stop();
 			plugin.stopAutoRecommendRefreshTimer();
 
-			autoRecommendButton.setBackground(null);
-			autoRecommendButton.setForeground(Color.WHITE);
-			autoRecommendButton.setText("Auto");
-			skipButton.setVisible(false);
-			autoRecommendStatusLabel.setVisible(false);
+			styleAutoRecommend(false);
 
 			// Repaint recommendations to remove highlight
 			repopulateRecommendationsGated();
@@ -4848,21 +4556,17 @@ public class FlipFinderPanel extends PluginPanel
 	{
 		SwingUtilities.invokeLater(() -> {
 			autoRecommendButton.setSelected(active);
-			skipButton.setVisible(active);
-			if (active)
-			{
-				autoRecommendButton.setBackground(COLOR_AUTO_RECOMMEND_ACTIVE);
-				autoRecommendButton.setForeground(Color.WHITE);
-				autoRecommendButton.setText("Auto");
-			}
-			else
-			{
-				autoRecommendButton.setBackground(null);
-				autoRecommendButton.setForeground(Color.WHITE);
-				autoRecommendButton.setText("Auto");
-				autoRecommendStatusLabel.setVisible(false);
-			}
+			styleAutoRecommend(active);
 		});
 	}
-}
 
+	private void styleAutoRecommend(boolean active)
+	{
+		autoRecommendButton.setBackground(active ? COLOR_AUTO_RECOMMEND_ACTIVE : null);
+		skipButton.setVisible(active);
+		if (!active)
+		{
+			autoRecommendStatusLabel.setVisible(false);
+		}
+	}
+}

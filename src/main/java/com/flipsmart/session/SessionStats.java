@@ -38,12 +38,6 @@ public final class SessionStats
 			gpPerHour(base.realisedProfit, activeMs), gpPerHour(projected, activeMs));
 	}
 
-	public static Snapshot compute(List<CompletedFlip> completed, List<OpenPosition> open,
-								   long sessionStartMs, long activeMs)
-	{
-		return snapshot(computeBase(completed, open, sessionStartMs), activeMs);
-	}
-
 	static long realisedProfit(List<CompletedFlip> completed, long sessionStartMs)
 	{
 		long sum = 0L;

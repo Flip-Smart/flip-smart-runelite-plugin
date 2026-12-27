@@ -33,14 +33,6 @@ public class FocusedFlip
 	private final int sellQuantity;
 	
 	/**
-	 * Create a FocusedFlip for the BUY step (from a recommendation)
-	 */
-	public static FocusedFlip forBuy(int itemId, String itemName, long buyPrice, int buyQuantity, long sellPrice)
-	{
-		return forBuy(itemId, itemName, buyPrice, buyQuantity, sellPrice, 0);
-	}
-	
-	/**
 	 * Create a FocusedFlip for the BUY step with price offset applied
 	 * @param priceOffset Positive offset = buy higher to fill faster
 	 */
@@ -67,18 +59,9 @@ public class FocusedFlip
 	 */
 	public static FocusedFlip forSell(int itemId, String itemName, long sellPrice, int sellQuantity)
 	{
-		return forSell(itemId, itemName, sellPrice, sellQuantity, 0);
+		return forSell(itemId, itemName, sellPrice, sellQuantity, 0, 0);
 	}
 	
-	/**
-	 * Create a FocusedFlip for the SELL step with price offset applied
-	 * @param priceOffset Positive offset = sell lower to fill faster
-	 */
-	public static FocusedFlip forSell(int itemId, String itemName, long sellPrice, int sellQuantity, int priceOffset)
-	{
-		return forSell(itemId, itemName, sellPrice, sellQuantity, priceOffset, 0);
-	}
-
 	/**
 	 * SELL step with the price offset applied, never letting the offset push a price that
 	 * clears breakeven below it. A deliberate below-breakeven exit keeps the full offset.

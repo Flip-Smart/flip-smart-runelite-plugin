@@ -17,9 +17,8 @@ import java.awt.image.BufferedImage;
 import java.util.HashMap;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import java.util.Objects;
 
-@Slf4j
 public class GeSlotWidgetDecorator
 {
     static final int GE_INTERFACE_GROUP = 465;
@@ -241,31 +240,20 @@ public class GeSlotWidgetDecorator
         vanillaTextAlignment.putIfAbsent(slot, text.getXTextAlignment());
         vanillaTextX.putIfAbsent(slot, text.getOriginalX());
 
-        boolean changed = false;
-        if (text.getXTextAlignment() != WidgetTextAlignment.LEFT)
-        {
-            text.setXTextAlignment(WidgetTextAlignment.LEFT);
-            changed = true;
-        }
-        int targetX = vanillaTextX.get(slot) + STATE_TEXT_INSET_X;
-        if (text.getOriginalX() != targetX)
-        {
-            text.setOriginalX(targetX);
-            changed = true;
-        }
+        placeText(text, WidgetTextAlignment.LEFT, vanillaTextX.get(slot) + STATE_TEXT_INSET_X,
+            OfferSignal.isBuyState(offer.getState()) ? "Buy" : "Sell");
+        applyTimer(slot, slotWidget, text, offer, tracked);
+    }
 
-        String label = OfferSignal.isBuyState(offer.getState()) ? "Buy" : "Sell";
-        if (!label.equals(text.getText()))
+    private static void placeText(Widget text, int alignment, int x, String label)
+    {
+        if (text.getXTextAlignment() != alignment || text.getOriginalX() != x || !Objects.equals(label, text.getText()))
         {
+            text.setXTextAlignment(alignment);
+            text.setOriginalX(x);
             text.setText(label);
-            changed = true;
-        }
-        if (changed)
-        {
             text.revalidate();
         }
-
-        applyTimer(slot, slotWidget, text, offer, tracked);
     }
 
     private void applyTimer(int slot, Widget slotWidget, Widget stateText, GrandExchangeOffer offer,
@@ -342,7 +330,6 @@ public class GeSlotWidgetDecorator
         // right edge instead of pushing into the neighbouring slot.
         created.setOriginalX(0);
         created.setOriginalY(stateText.getOriginalY());
-        created.setOriginalWidth(Math.max(0, slotWidget.getWidth() - TIMER_INSET_X));
         created.setOriginalHeight(stateText.getOriginalHeight());
         created.revalidate();
         timerWidgets.put(slot, created);
@@ -385,30 +372,10 @@ public class GeSlotWidgetDecorator
         hideTimer(slot, slotWidget);
 
         Integer alignment = vanillaTextAlignment.get(slot);
-        if (alignment == null)
-        {
-            return;
-        }
         Widget text = slotWidget.getChild(STATE_TEXT_CHILD);
-        if (text == null)
+        if (alignment != null && text != null)
         {
-            return;
-        }
-        boolean changed = false;
-        if (text.getXTextAlignment() != alignment)
-        {
-            text.setXTextAlignment(alignment);
-            changed = true;
-        }
-        Integer originalX = vanillaTextX.get(slot);
-        if (originalX != null && text.getOriginalX() != originalX)
-        {
-            text.setOriginalX(originalX);
-            changed = true;
-        }
-        if (changed)
-        {
-            text.revalidate();
+            placeText(text, alignment, vanillaTextX.get(slot), text.getText());
         }
     }
 

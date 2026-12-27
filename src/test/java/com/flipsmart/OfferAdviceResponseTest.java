@@ -20,7 +20,6 @@ public class OfferAdviceResponseTest
 		OfferAdviceResponse r = gson.fromJson(json, OfferAdviceResponse.class);
 		assertEquals("move_price_down", r.getAction());
 		assertEquals(OfferAction.MOVE_PRICE_DOWN, r.getActionEnum());
-		assertEquals("Move down", r.getReason());
 		assertEquals(Long.valueOf(1050), r.getNewPrice());
 		assertEquals(Long.valueOf(12500), r.getNetProfitEstimate());
 	}

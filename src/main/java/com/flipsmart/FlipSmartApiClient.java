@@ -2,9 +2,7 @@ package com.flipsmart;
 
 import com.flipsmart.api.ApiHttpTransport;
 import com.flipsmart.api.dto.Dtos.FlipFinderResponse;
-import com.flipsmart.api.dto.Dtos.OfferAdviceRequest;
 import com.flipsmart.api.dto.Dtos.PluginSyncResponse;
-import com.flipsmart.api.dto.Dtos.SellPriceCheckRequest;
 import com.flipsmart.api.endpoints.Endpoints.ActiveFlipEndpoints;
 import com.flipsmart.api.endpoints.Endpoints.ActiveFlipsSnapshotEndpoints;
 import com.flipsmart.api.endpoints.Endpoints.BankSnapshotEndpoints;
@@ -17,8 +15,6 @@ import com.flipsmart.api.endpoints.Endpoints.PriceTargetEndpoints;
 import com.flipsmart.api.endpoints.Endpoints.TradeStationEndpoints;
 import com.flipsmart.api.endpoints.Endpoints.TransactionEndpoints;
 import com.google.gson.Gson;
-import com.google.gson.JsonObject;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -39,8 +35,6 @@ import okhttp3.OkHttpClient;
 @Singleton
 public class FlipSmartApiClient
 {
-	private static final String JSON_KEY_ITEM_ID = "item_id";
-
 	private final FlipSmartConfig config;
 	@Delegate
 	private final ApiHttpTransport transport;
@@ -118,112 +112,6 @@ public class FlipSmartApiClient
 	{
 		flips.clearCache();
 		marketData.clearCache();
-	}
-
-	public static JsonObject buildReadjustmentBody(String scenario, int ladder, long buyPrice, int totalQty,
-		int remainingQty, long realizedProfit, long originalTarget, Long currentInstantSell,
-		Long scenarioBMid, Long seed)
-	{
-		JsonObject body = new JsonObject();
-		body.addProperty("scenario", scenario);
-		body.addProperty("ladder", ladder);
-		body.addProperty("buy_price", buyPrice);
-		body.addProperty("total_qty", totalQty);
-		body.addProperty("remaining_qty", remainingQty);
-		body.addProperty("realized_profit", realizedProfit);
-		body.addProperty("original_target", originalTarget);
-		if (currentInstantSell != null)
-		{
-			body.addProperty("current_instant_sell", currentInstantSell);
-		}
-		if (scenarioBMid != null)
-		{
-			body.addProperty("scenario_b_mid", scenarioBMid);
-		}
-		if (seed != null)
-		{
-			body.addProperty("seed", seed);
-		}
-		return body;
-	}
-
-	public static JsonObject buildOfferActionBody(OfferAdviceRequest req)
-	{
-		JsonObject body = new JsonObject();
-		body.addProperty(JSON_KEY_ITEM_ID, req.getItemId());
-		body.addProperty("pool", req.getPool());
-		body.addProperty("side", req.getSide());
-		body.addProperty("stage", req.getStage());
-		String listedAt = req.getListedAtMillis() == null ? null : OfferAdviceRequest.toIsoUtc(req.getListedAtMillis());
-		if (listedAt != null)
-		{
-			body.addProperty("listed_at", listedAt);
-		}
-		body.addProperty("listed_price", req.getListedPrice());
-		body.addProperty("listed_quantity", req.getListedQuantity());
-		body.addProperty("filled_quantity", req.getFilledQuantity());
-		String lastFill = req.getLastFillAtMillis() == null ? null : OfferAdviceRequest.toIsoUtc(req.getLastFillAtMillis());
-		if (lastFill != null)
-		{
-			body.addProperty("last_fill_at", lastFill);
-		}
-		if (req.getCurrentMarketHigh() != null)
-		{
-			body.addProperty("current_market_high", req.getCurrentMarketHigh());
-		}
-		if (req.getCurrentMarketLow() != null)
-		{
-			body.addProperty("current_market_low", req.getCurrentMarketLow());
-		}
-		if (req.getUserAvgBuyPrice() != null)
-		{
-			body.addProperty("user_avg_buy_price", req.getUserAvgBuyPrice());
-		}
-		if (req.getOriginalMargin() != null)
-		{
-			body.addProperty("original_margin", req.getOriginalMargin());
-		}
-		if (req.getPreviousPositionMargin() != null)
-		{
-			body.addProperty("previous_position_margin", req.getPreviousPositionMargin());
-		}
-		body.addProperty("consecutive_margin_decreases", req.getConsecutiveMarginDecreases());
-		body.addProperty("cumulative_margin_reduction_pct", req.getCumulativeMarginReductionPct());
-		return body;
-	}
-
-	public static JsonObject buildOfferActionsBody(List<OfferAdviceRequest> reqs)
-	{
-		JsonObject body = new JsonObject();
-		com.google.gson.JsonArray offers = new com.google.gson.JsonArray();
-		for (OfferAdviceRequest req : reqs)
-		{
-			offers.add(buildOfferActionBody(req));
-		}
-		body.add("offers", offers);
-		return body;
-	}
-
-	public static JsonObject buildSellPriceCheckBody(SellPriceCheckRequest req)
-	{
-		JsonObject body = new JsonObject();
-		body.addProperty(JSON_KEY_ITEM_ID, req.getItemId());
-		body.addProperty("original_sell_price", req.getOriginalSellPrice());
-		body.addProperty("current_market_high", req.getCurrentMarketHigh());
-		body.addProperty("daily_volume", req.getDailyVolume());
-		if (req.getTimeframe() != null)
-		{
-			body.addProperty("timeframe", req.getTimeframe());
-		}
-		if (req.getStyle() != null)
-		{
-			body.addProperty("style", req.getStyle());
-		}
-		if (req.getRsn() != null)
-		{
-			body.addProperty("rsn", req.getRsn());
-		}
-		return body;
 	}
 
 	/**

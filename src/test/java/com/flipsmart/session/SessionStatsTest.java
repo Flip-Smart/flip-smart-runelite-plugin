@@ -107,10 +107,10 @@ public class SessionStatsTest
 	@Test
 	public void computeCombinesRealisedAndProjected()
 	{
-		SessionStats.Snapshot snap = SessionStats.compute(
+		SessionStats.Snapshot snap = SessionStats.snapshot(SessionStats.computeBase(
 			Collections.singletonList(completed("2026-07-22T13:00:00Z", 1000)),
 			Collections.singletonList(open(4151, 200, 100, 10)),
-			SESSION_START, 3_600_000L);
+			SESSION_START), 3_600_000L);
 		assertEquals(1000L, snap.realisedProfit);
 		assertEquals(1960L, snap.projectedProfit);   // 1000 + 960
 		assertEquals(Long.valueOf(1000L), snap.realisedGpPerHour);

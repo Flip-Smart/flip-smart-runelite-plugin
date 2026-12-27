@@ -359,7 +359,7 @@ public class AutoRecommendDispatchTest {
         // All 8 slots filled, nothing to collect or sell → resolver returns IDLE.
         when(plugin.getFilledGESlotCount()).thenReturn(8);
 
-        FocusedFlip sentinel = FocusedFlip.forBuy(21, "item-21", 100, 10, 200);
+        FocusedFlip sentinel = FocusedFlip.forBuy(21, "item-21", 100, 10, 200, 0);
         AtomicReference<FocusedFlip> lastFocus = new AtomicReference<>(sentinel);
         service.setOnFocusChanged(lastFocus::set);
 

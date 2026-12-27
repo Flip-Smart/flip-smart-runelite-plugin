@@ -31,7 +31,6 @@ public class PlayerSession
 	private volatile boolean loggedIntoRunescape;
 
 	@Getter
-	@Setter
 	private volatile int lastLoginTick;
 
 	@Getter
@@ -167,11 +166,6 @@ public class PlayerSession
 	public Set<Integer> getCollectedItemIds()
 	{
 		return Collections.unmodifiableSet(collectedItemIds);
-	}
-
-	public void addCollectedItem(int itemId)
-	{
-		collectedItemIds.add(itemId);
 	}
 
 	public void addCollectedItem(int itemId, int quantity)
@@ -372,32 +366,6 @@ public class PlayerSession
 	public void onLoggedIn()
 	{
 		this.loggedIntoRunescape = true;
-	}
-
-	/**
-	 * Clear all session state (for shutdown).
-	 */
-	public void clear()
-	{
-		this.rsn = null;
-		this.loggedIntoRunescape = false;
-		this.lastLoginTick = 0;
-		this.currentCashStack = 0;
-		this.bankGp = 0;
-		this.offlineSyncCompleted = false;
-		this.bankSnapshotInProgress = false;
-		this.mainLastBankSnapshotAttempt = 0;
-		this.hardcoreLastBankSnapshotAttempt = 0;
-		this.lastFlipFinderRefresh = 0;
-		collectedItemIds.clear();
-		collectedQuantities.clear();
-		collectOrigins.clear();
-		collectedAtMillis.clear();
-		mainRecommendedPrices.clear();
-		hardcoreRecommendedPrices.clear();
-		staleNotifiedAutoRecommendItemIds.clear();
-		flipFinderSourcedItems.clear();
-		flipFinderSourcedAtMs.clear();
 	}
 
 	// =====================

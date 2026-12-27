@@ -5,7 +5,6 @@ import com.flipsmart.domain.offer.OfferRecord;
 import com.flipsmart.trading.OfferStore;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -37,8 +36,6 @@ public class ActiveFlipTracker
 	private final ItemManager itemManager;
 	private final OfferStore offerStore;
 
-	@Setter
-	private Runnable onPanelRefreshNeeded;
 	@Setter
 	private Runnable onActiveFlipsRefreshNeeded;
 
@@ -78,24 +75,24 @@ public class ActiveFlipTracker
 	 */
 	public int getInventoryCountForItem(int itemId)
 	{
-		ItemContainer inventory = client.getItemContainer(INVENTORY_CONTAINER_ID);
-		if (inventory == null)
-		{
-			return 0;
-		}
+		return inventoryCounts().getOrDefault(itemManager.canonicalize(itemId), 0);
+	}
 
-		int canonicalId = itemManager.canonicalize(itemId);
-		int count = 0;
-		Item[] items = inventory.getItems();
-		for (Item item : items)
+	private Map<Integer, Integer> inventoryCounts()
+	{
+		Map<Integer, Integer> counts = new HashMap<>();
+		ItemContainer inventory = client.getItemContainer(INVENTORY_CONTAINER_ID);
+		if (inventory != null)
 		{
-			if (item.getId() > 0 && itemManager.canonicalize(item.getId()) == canonicalId)
+			for (Item item : inventory.getItems())
 			{
-				count += item.getQuantity();
+				if (item.getId() > 0)
+				{
+					counts.merge(itemManager.canonicalize(item.getId()), item.getQuantity(), Integer::sum);
+				}
 			}
 		}
-
-		return count;
+		return counts;
 	}
 
 	/**
@@ -114,7 +111,7 @@ public class ActiveFlipTracker
 
 		log.debug("Cleaning up stale flips - {} item IDs are truly active", activeItemIds.size());
 
-		apiClient.cleanupStaleFlipsAsync(activeItemIds, getRsnSafe().orElse(null))
+		apiClient.cleanupStaleFlipsAsync(activeItemIds, session.getRsnSafe().orElse(null))
 			.thenAccept(this::handleCleanupResult);
 	}
 
@@ -172,7 +169,7 @@ public class ActiveFlipTracker
 	 */
 	public void validateInventoryQuantities()
 	{
-		String rsn = getRsnSafe().orElse(null);
+		String rsn = session.getRsnSafe().orElse(null);
 		if (rsn == null)
 		{
 			return;
@@ -202,7 +199,7 @@ public class ActiveFlipTracker
 		int activeFlipQty = flip.getTotalQuantity();
 		int actualQty = totalItemCounts.getOrDefault(itemId, 0);
 
-		if (isItemInActiveBuySlot(itemId))
+		if (offerStore.hasLiveBuyOfferForItem(itemId))
 		{
 			log.debug("Skipping validation for {} - still in buy slot", flip.getItemName());
 			return;
@@ -217,11 +214,6 @@ public class ActiveFlipTracker
 			return;
 		}
 
-		if (actualQty == activeFlipQty)
-		{
-			return;
-		}
-
 		if (actualQty < activeFlipQty)
 		{
 			// Inventory + GE slots can't see the bank, so a lower count is not proof of a sale.
@@ -230,9 +222,7 @@ public class ActiveFlipTracker
 		}
 
 		int difference = actualQty - activeFlipQty;
-		boolean significantDifference = difference >= 10 || (activeFlipQty > 0 && difference > activeFlipQty * 0.1);
-
-		if (!significantDifference)
+		if (difference < 10 && (activeFlipQty <= 0 || difference <= activeFlipQty * 0.1))
 		{
 			log.debug("Skipping validation for {} - difference of {} is not significant", flip.getItemName(), difference);
 			return;
@@ -252,28 +242,9 @@ public class ActiveFlipTracker
 		);
 	}
 
-	private boolean isItemInActiveBuySlot(int itemId)
-	{
-		return offerStore.hasLiveBuyOfferForItem(itemId);
-	}
-
 	private Map<Integer, Integer> getTotalItemCounts()
 	{
-		Map<Integer, Integer> counts = new HashMap<>();
-
-		ItemContainer inventory = client.getItemContainer(INVENTORY_CONTAINER_ID);
-		if (inventory != null)
-		{
-			for (Item item : inventory.getItems())
-			{
-				if (item.getId() > 0)
-				{
-					int canonicalId = itemManager.canonicalize(item.getId());
-					counts.merge(canonicalId, item.getQuantity(), Integer::sum);
-				}
-			}
-		}
-
+		Map<Integer, Integer> counts = inventoryCounts();
 		for (OfferRecord offer : offerStore.liveOffers())
 		{
 			if (!offer.isBuy() && offer.getItemId() > 0)
@@ -287,10 +258,5 @@ public class ActiveFlipTracker
 		}
 
 		return counts;
-	}
-
-	private Optional<String> getRsnSafe()
-	{
-		return session.getRsnSafe();
 	}
 }

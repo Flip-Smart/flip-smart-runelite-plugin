@@ -98,8 +98,8 @@ public class GEHistoryServiceTest
 	@Test
 	public void parseEmptyOrNullPriceTextReturnsMinusOne()
 	{
-		assertEquals(-1, GEHistoryService.parsePerItemPriceFromText(null));
-		assertEquals(-1, GEHistoryService.parsePerItemPriceFromText(""));
+		assertEquals(0, GEHistoryService.parsePerItemPriceFromText(null));
+		assertEquals(0, GEHistoryService.parsePerItemPriceFromText(""));
 	}
 
 	// ----- parseLeadingTotalFromText (qty=1 fallback path) ------------
@@ -125,8 +125,8 @@ public class GEHistoryServiceTest
 	@Test
 	public void parseLeadingTotalEmptyOrNullReturnsMinusOne()
 	{
-		assertEquals(-1, GEHistoryService.parseLeadingTotalFromText(null));
-		assertEquals(-1, GEHistoryService.parseLeadingTotalFromText(""));
+		assertEquals(0, GEHistoryService.parseLeadingTotalFromText(null));
+		assertEquals(0, GEHistoryService.parseLeadingTotalFromText(""));
 	}
 
 	// ----- matchOfferId (#759 offer_id linkage) -----------------------

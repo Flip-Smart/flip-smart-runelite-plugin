@@ -22,7 +22,7 @@ public class SellPriceCheckBodyTest
 			.rsn("Zezima")
 			.build();
 
-		JsonObject body = FlipSmartApiClient.buildSellPriceCheckBody(req);
+		JsonObject body = com.flipsmart.api.ApiHttpTransport.snakeCase(new com.google.gson.Gson()).toJsonTree(req).getAsJsonObject();
 
 		assertEquals(561, body.get("item_id").getAsInt());
 		assertEquals(200, body.get("original_sell_price").getAsInt());
@@ -39,7 +39,7 @@ public class SellPriceCheckBodyTest
 		SellPriceCheckRequest req = SellPriceCheckRequest.builder()
 			.itemId(1).originalSellPrice(5).currentMarketHigh(4).dailyVolume(100)
 			.build();
-		JsonObject body = FlipSmartApiClient.buildSellPriceCheckBody(req);
+		JsonObject body = com.flipsmart.api.ApiHttpTransport.snakeCase(new com.google.gson.Gson()).toJsonTree(req).getAsJsonObject();
 		assertFalse(body.has("timeframe"));
 		assertFalse(body.has("style"));
 		assertFalse(body.has("rsn"));

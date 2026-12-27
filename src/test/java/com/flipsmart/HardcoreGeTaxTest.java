@@ -112,8 +112,8 @@ public class HardcoreGeTaxTest
 
 	private static long projectedSessionProfit()
 	{
-		return SessionStats.compute(Collections.emptyList(),
-			Collections.singletonList(new OpenPosition(WHIP, QTY, BUY, SELL)), 0L, 0L).projectedProfit;
+		return SessionStats.snapshot(SessionStats.computeBase(Collections.emptyList(),
+			Collections.singletonList(new OpenPosition(WHIP, QTY, BUY, SELL)), 0L), 0L).projectedProfit;
 	}
 
 	@Test

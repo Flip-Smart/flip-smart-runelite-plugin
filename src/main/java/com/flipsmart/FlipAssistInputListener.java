@@ -12,7 +12,6 @@ import net.runelite.client.input.KeyListener;
 
 import javax.inject.Inject;
 import java.awt.event.KeyEvent;
-import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -156,11 +155,8 @@ public class FlipAssistInputListener implements KeyListener
 		int openOfferItemId = client.getVarpValue(VarPlayerID.TRADINGPOST_SEARCH);
 		if (openOfferItemId > 0 && focusedFlip.getItemId() != openOfferItemId)
 		{
-			if (log.isDebugEnabled())
-			{
-				log.debug("FlipAssist hotkey: skipped (focused item {} != open offer item {})",
-					focusedFlip.getItemId(), openOfferItemId);
-			}
+			log.debug("FlipAssist hotkey: skipped (focused item {} != open offer item {})",
+				focusedFlip.getItemId(), openOfferItemId);
 			return;
 		}
 
@@ -246,10 +242,10 @@ public class FlipAssistInputListener implements KeyListener
 			// Check children 0-100 for each group
 			for (int childId = 0; childId <= 100; childId++)
 			{
-				Optional<Boolean> result = checkWidgetForPriceKeyword(groupId, childId);
-				if (result.isPresent())
+				Boolean isPrice = priceKeyword(client.getWidget(groupId, childId));
+				if (isPrice != null)
 				{
-					return result.get();
+					return isPrice;
 				}
 			}
 		}
@@ -260,25 +256,17 @@ public class FlipAssistInputListener implements KeyListener
 			Widget parentWidget = client.getWidget(parent[0], parent[1]);
 			if (parentWidget != null)
 			{
-				// Check static children
-				Optional<Boolean> staticResult = checkChildrenForPriceKeyword(parentWidget.getStaticChildren());
-				if (staticResult.isPresent())
+				for (Widget[] children : new Widget[][]{parentWidget.getStaticChildren(),
+					parentWidget.getDynamicChildren(), parentWidget.getNestedChildren()})
 				{
-					return staticResult.get();
-				}
-				
-				// Check dynamic children
-				Optional<Boolean> dynamicResult = checkChildrenForPriceKeyword(parentWidget.getDynamicChildren());
-				if (dynamicResult.isPresent())
-				{
-					return dynamicResult.get();
-				}
-				
-				// Check nested children
-				Optional<Boolean> nestedResult = checkChildrenForPriceKeyword(parentWidget.getNestedChildren());
-				if (nestedResult.isPresent())
-				{
-					return nestedResult.get();
+					for (Widget child : children == null ? new Widget[0] : children)
+					{
+						Boolean isPrice = priceKeyword(child);
+						if (isPrice != null)
+						{
+							return isPrice;
+						}
+					}
 				}
 			}
 		}
@@ -286,29 +274,6 @@ public class FlipAssistInputListener implements KeyListener
 		// Fallback: Check the GE interface state to determine what we're setting
 		// If quantity field has a non-default value, we're probably setting price
 		return determineFromGEState();
-	}
-	
-	/**
-	 * Check an array of widget children for price/quantity keywords.
-	 */
-	private Optional<Boolean> checkChildrenForPriceKeyword(Widget[] children)
-	{
-		if (children == null)
-		{
-			return Optional.empty();
-		}
-		for (Widget child : children)
-		{
-			if (child != null && !child.isHidden())
-			{
-				Optional<Boolean> result = checkTextForPriceKeyword(child.getText());
-				if (result.isPresent())
-				{
-					return result;
-				}
-			}
-		}
-		return Optional.empty();
 	}
 	
 	/**
@@ -331,47 +296,24 @@ public class FlipAssistInputListener implements KeyListener
 		return currentQuantity > 1;
 	}
 	
-	/**
-	 * Parse a number from formatted text like "6,000" or "6000 coins".
-	 */
-	
-	/**
-	 * Check a specific widget for price/quantity keywords.
-	 * Returns Optional containing true if price, false if quantity, empty if no match.
-	 */
-	private Optional<Boolean> checkWidgetForPriceKeyword(int groupId, int childId)
+	/** TRUE when the widget visibly asks for a price, FALSE for a quantity, null when it says neither. */
+	private static Boolean priceKeyword(Widget widget)
 	{
-		Widget widget = client.getWidget(groupId, childId);
-		if (widget != null && !widget.isHidden())
+		String text = widget == null || widget.isHidden() ? null : widget.getText();
+		if (text == null)
 		{
-			return checkTextForPriceKeyword(widget.getText());
+			return null;
 		}
-		return Optional.empty();
-	}
-	
-	/**
-	 * Check text for price/quantity keywords.
-	 * Returns Optional containing true if price, false if quantity, empty if no match.
-	 */
-	private Optional<Boolean> checkTextForPriceKeyword(String text)
-	{
-		if (text != null && !text.isEmpty())
+		String lowerText = text.toLowerCase();
+		// "Set a price for each item" = price input
+		if (lowerText.contains("price") && !lowerText.contains("price:"))
 		{
-			String lowerText = text.toLowerCase();
-			// "Set a price for each item" = price input
-			if (lowerText.contains("price") && !lowerText.contains("price:"))
-			{
-				return Optional.of(Boolean.TRUE);
-			}
-			// "How many do you wish to" = quantity input
-			if (lowerText.contains("how many"))
-			{
-				return Optional.of(Boolean.FALSE);
-			}
+			return true;
 		}
-		return Optional.empty();
+		// "How many do you wish to" = quantity input
+		return lowerText.contains("how many") ? false : null;
 	}
-	
+
 	/**
 	 * Send a message to the chatbox (game message style).
 	 * MUST be called on client thread.

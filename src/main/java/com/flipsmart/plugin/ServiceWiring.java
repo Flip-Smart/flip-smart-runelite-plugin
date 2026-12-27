@@ -5,6 +5,7 @@ import com.flipsmart.ActiveFlipTracker;
 import com.flipsmart.ActiveOfferAdvisorService;
 import com.flipsmart.AutoRecommendService;
 import com.flipsmart.FlipAssistOverlay;
+import com.flipsmart.FlipFinderPanel;
 import com.flipsmart.FlipSmartConfig;
 import com.flipsmart.FlipSmartPlugin;
 import com.flipsmart.GEHistoryService;
@@ -42,7 +43,6 @@ public class ServiceWiring
 		ActiveFlipTracker activeFlipTracker, PanelRefreshCoalescer refreshCoalescer)
 	{
 		offlineSyncService.setOnSyncComplete(plugin::schedulePostSyncTasks);
-		activeFlipTracker.setOnPanelRefreshNeeded(() -> refreshCoalescer.request(true));
 		activeFlipTracker.setOnActiveFlipsRefreshNeeded(() -> refreshCoalescer.request(false));
 	}
 
@@ -62,7 +62,7 @@ public class ServiceWiring
 		autoRecommendService.setOnActionAlert(actionAlerts::onDecision);
 		autoRecommendService.setOnFocusChanged(plugin::handleAutoRecommendFocusChanged);
 		autoRecommendService.setOnOverlayMessageChanged(flipAssistOverlay::setAutoStatusMessage);
-		autoRecommendService.setDisplayedSellPriceProvider(itemId -> plugin.getFlipFinderPanel() != null ? plugin.getFlipFinderPanel().getDisplayedSellPrice(itemId) : null);
+		autoRecommendService.setDisplayedSellPriceProvider(itemId -> displayedSellPrice(plugin, itemId));
 		autoRecommendService.setOnHighlightItemSlot(plugin::highlightSlotForItem);
 		autoRecommendService.setOnClearAllHighlights(geSlotOverlay::clearAllAdjustmentHighlights);
 		autoRecommendService.setOnStickyHighlight(geSlotOverlay::setStickyAdjustmentHighlight);
@@ -70,6 +70,12 @@ public class ServiceWiring
 		autoRecommendService.setOnResetAllHighlights(geSlotOverlay::resetAllHighlights);
 		flipAssistOverlay.setOnStepChanged(autoRecommendService::onOverlayStepChanged);
 		return autoRecommendService;
+	}
+
+	private static Long displayedSellPrice(FlipSmartPlugin plugin, int itemId)
+	{
+		FlipFinderPanel panel = plugin.getFlipFinderPanel();
+		return panel != null ? panel.getDisplayedSellPrice(itemId) : null;
 	}
 
 	/**
@@ -145,19 +151,13 @@ public class ServiceWiring
 		});
 
 		manualAdjustmentTracker.setOnHighlightSlot((slot, recommendedPrice) ->
-			geSlotOverlay.setAdjustmentHighlight(slot, recommendedPrice));
+			geSlotOverlay.setAdjustmentHighlight(slot));
 		manualAdjustmentTracker.setOnClearHighlight(geSlotOverlay::clearAdjustmentHighlight);
 
 		// Fired from API callbacks; canonicalize needs the client thread.
 		manualAdjustmentTracker.setOnHighlightInventoryItem(id -> plugin.runOnClientThread(() -> inventoryHighlightOverlay.addHighlight(id)));
 		manualAdjustmentTracker.setOnClearInventoryItem(id -> plugin.runOnClientThread(() -> inventoryHighlightOverlay.removeHighlight(id)));
-		manualAdjustmentTracker.setOnSellPriceAdjusted((itemId, price) ->
-		{
-			if (session != null)
-			{
-				session.setRecommendedPrice(itemId, price);
-			}
-		});
+		manualAdjustmentTracker.setOnSellPriceAdjusted(session::setRecommendedPrice);
 
 		manualAdjustmentTracker.setRsnSupplier(() -> plugin.getCurrentRsnSafe().orElse(null));
 		manualAdjustmentTracker.setV9OwnsSell(plugin::v9OwnsSell);
@@ -217,11 +217,11 @@ public class ServiceWiring
 				plugin.getFlipFinderPanel().applyLocalOfferEvent(event);
 			}
 		}));
-		grandExchangeTracker.setOnPendingOrdersUpdate(orders -> { if (plugin.getFlipFinderPanel() != null) plugin.getFlipFinderPanel().updatePendingOrders(plugin.getPendingBuyOrders()); });
+		grandExchangeTracker.setOnPendingOrdersUpdate(() -> { if (plugin.getFlipFinderPanel() != null) plugin.getFlipFinderPanel().renderActiveFlips(); });
 		grandExchangeTracker.setOnFocusChanged(plugin::handleGETrackerFocusChanged);
 		grandExchangeTracker.setOnFocusClear(plugin::handleGETrackerFocusClear);
 		grandExchangeTracker.setOnOrderSubmitted(plugin::handleOrderSubmittedForSourcing);
-		grandExchangeTracker.setDisplayedSellPriceProvider(itemId -> plugin.getFlipFinderPanel() != null ? plugin.getFlipFinderPanel().getDisplayedSellPrice(itemId) : null);
+		grandExchangeTracker.setDisplayedSellPriceProvider(itemId -> displayedSellPrice(plugin, itemId));
 		grandExchangeTracker.setMarketHighProvider(plugin::getMarketHigh);
 		grandExchangeTracker.setOneShotScheduler(plugin::scheduleOneShot);
 		grandExchangeTracker.setBuyBasisProvider(plugin::buyBasisForItem);

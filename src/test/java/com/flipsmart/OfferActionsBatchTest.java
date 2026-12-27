@@ -22,13 +22,14 @@ public class OfferActionsBatchTest
 	{
 		OfferAdviceRequest a = OfferAdviceRequest.builder()
 			.itemId(1).pool("high_vol").side("buy").stage("initial")
-			.listedAtMillis(1781035200000L).listedPrice(5).listedQuantity(1).filledQuantity(0).build();
+			.listedAt("2026-06-09T20:00:00Z").listedPrice(5).listedQuantity(1).filledQuantity(0).build();
 		OfferAdviceRequest b = OfferAdviceRequest.builder()
 			.itemId(2).pool("mid_vol").side("sell").stage("initial")
-			.listedAtMillis(1781035200000L).listedPrice(50).listedQuantity(3).filledQuantity(1)
+			.listedAt("2026-06-09T20:00:00Z").listedPrice(50).listedQuantity(3).filledQuantity(1)
 			.userAvgBuyPrice(40L).build();
 
-		JsonObject body = FlipSmartApiClient.buildOfferActionsBody(Arrays.asList(a, b));
+		JsonObject body = new JsonObject();
+		body.add(OFFERS_KEY, com.flipsmart.api.ApiHttpTransport.snakeCase(new com.google.gson.Gson()).toJsonTree(Arrays.asList(a, b)));
 
 		assertTrue(body.has(OFFERS_KEY));
 		assertEquals(2, body.getAsJsonArray(OFFERS_KEY).size());

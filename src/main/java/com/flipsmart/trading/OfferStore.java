@@ -243,14 +243,7 @@ public final class OfferStore
      */
     public synchronized boolean hasActiveSellOfferForItem(int itemId)
     {
-        for (OfferRecord r : byOfferId.values())
-        {
-            if (r.getItemId() == itemId && !r.isBuy() && !r.getState().isTerminal())
-            {
-                return true;
-            }
-        }
-        return false;
+        return hasLiveOffer(itemId, false);
     }
 
     /**
@@ -261,14 +254,12 @@ public final class OfferStore
      */
     public synchronized boolean hasLiveBuyOfferForItem(int itemId)
     {
-        for (OfferRecord r : byOfferId.values())
-        {
-            if (r.getItemId() == itemId && r.isBuy() && !r.getState().isTerminal())
-            {
-                return true;
-            }
-        }
-        return false;
+        return hasLiveOffer(itemId, true);
+    }
+
+    private boolean hasLiveOffer(int itemId, boolean buy)
+    {
+        return liveOffers().stream().anyMatch(r -> r.getItemId() == itemId && r.isBuy() == buy);
     }
 
     /**
@@ -299,12 +290,7 @@ public final class OfferStore
      */
     public synchronized void correctCreatedAt(long offerId, long millis)
     {
-        OfferRecord current = byOfferId.get(offerId);
-        if (current == null)
-        {
-            return;
-        }
-        byOfferId.put(offerId, current.withCreatedAtMillis(millis));
+        byOfferId.computeIfPresent(offerId, (id, r) -> r.withCreatedAtMillis(millis));
     }
 
     /**
@@ -314,12 +300,7 @@ public final class OfferStore
      */
     public synchronized void correctActivityAt(long offerId, long millis)
     {
-        OfferRecord current = byOfferId.get(offerId);
-        if (current == null)
-        {
-            return;
-        }
-        byOfferId.put(offerId, current.withLastActivityAtMillis(millis));
+        byOfferId.computeIfPresent(offerId, (id, r) -> r.withLastActivityAtMillis(millis));
     }
 
     /**

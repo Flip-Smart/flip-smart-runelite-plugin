@@ -1,6 +1,5 @@
 package com.flipsmart.domain.offer;
 
-import lombok.Getter;
 
 public enum OfferAction
 {
@@ -12,7 +11,6 @@ public enum OfferAction
 	EXIT_AT_BREAKEVEN("exit_at_breakeven"),
 	EXIT_AT_LOSS("exit_at_loss");
 
-	@Getter
 	private final String wire;
 
 	OfferAction(String wire)

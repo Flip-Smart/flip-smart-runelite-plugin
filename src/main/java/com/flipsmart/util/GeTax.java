@@ -89,11 +89,7 @@ public final class GeTax
 	 */
 	public static int taxFor(int itemId, long sellPrice)
 	{
-		if (isExempt(itemId, sellPrice))
-		{
-			return 0;
-		}
-		return (int) Math.min((long) Math.floor(sellPrice * GE_TAX_RATE), GE_TAX_CAP);
+		return isExemptItem(itemId) ? 0 : taxFor(sellPrice);
 	}
 
 	/**
@@ -120,11 +116,7 @@ public final class GeTax
 	 */
 	public static long breakevenSellPrice(int itemId, long recordedBuyPrice)
 	{
-		if (isExemptItem(itemId))
-		{
-			return recordedBuyPrice;
-		}
-		return breakevenSellPrice(recordedBuyPrice);
+		return isExemptItem(itemId) ? recordedBuyPrice : breakevenSellPrice(recordedBuyPrice);
 	}
 
 	/**

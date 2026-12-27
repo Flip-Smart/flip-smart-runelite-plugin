@@ -4,6 +4,7 @@ import com.flipsmart.api.dto.Dtos.HistoryBackfillEntry;
 import com.flipsmart.domain.offer.OfferRecord;
 import com.flipsmart.trading.OfferStore;
 import com.flipsmart.util.GeTax;
+import com.flipsmart.util.GpUtils;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -303,42 +304,26 @@ public class GEHistoryService
 		// would visually be "1". Default to 1 when we have a valid itemId but
 		// no reported quantity — that is the only context this triggers.
 		int rawQty = scan.itemWidget.getItemQuantity();
-		int qty = (rawQty > 0) ? rawQty : (itemId > 0 ? 1 : 0);
-		long price;
-		String pricePath;
-		if (scan.priceWidget != null)
+		int qty = Math.max(rawQty, 1);
+		long price = 0;
+		if (scan.priceText != null)
 		{
-			price = parsePerItemPrice(scan.priceWidget);
-			pricePath = "each";
+			price = parsePerItemPriceFromText(scan.priceText);
 		}
-		else if (scan.coinsWidget != null && qty > 0)
+		else if (scan.coinsText != null)
 		{
 			// Single-quantity GE History rows omit the "= N each" line because
 			// there's nothing to break out — the displayed total IS the per-item
 			// price. Fall back to the "X,XXX coins" widget and divide by qty.
-			// See Flip-Smart/flip-smart#650.
-			long total = parseLeadingTotal(scan.coinsWidget);
-			price = (total > 0) ? total / qty : -1;
-			pricePath = "coins-fallback(total=" + total + ")";
+			price = parseLeadingTotalFromText(scan.coinsText) / qty;
 		}
-		else
-		{
-			log.debug("[GEHistory] dropped row at headerIdx={} isBuy={} itemId={} rawQty={} — "
-					+ "no priceWidget AND (no coinsWidget OR qty<=0)",
-				headerIdx, isBuy, itemId, rawQty);
-			return;
-		}
-		if (qty > 0 && price > 0)
+		boolean parsed = price > 0;
+		if (parsed)
 		{
 			entries.add(new GEHistoryEntry(itemId, isBuy, qty, price));
-			log.debug("[GEHistory] parsed row isBuy={} itemId={} qty={} price={} via {}",
-				isBuy, itemId, qty, price, pricePath);
 		}
-		else
-		{
-			log.debug("[GEHistory] dropped row at headerIdx={} isBuy={} itemId={} qty={} price={} via {}",
-				headerIdx, isBuy, itemId, qty, price, pricePath);
-		}
+		log.debug("[GEHistory] {} row at headerIdx={} isBuy={} itemId={} rawQty={} price={} (each='{}' coins='{}')",
+			parsed ? "parsed" : "dropped", headerIdx, isBuy, itemId, rawQty, price, scan.priceText, scan.coinsText);
 	}
 
 	/**
@@ -364,26 +349,26 @@ public class GEHistoryService
 	/** Returns false if the next-header marker is hit (caller should stop). */
 	private static boolean absorbWidget(Widget w, RowScan scan)
 	{
-		String text = w.getText();
-		if ("Bought:".equals(text) || "Sold:".equals(text))
+		if (headerToIsBuy(w) != null)
 		{
 			return false;
 		}
+		String text = w.getText();
 		if (scan.itemWidget == null && w.getItemId() > 0)
 		{
 			scan.itemWidget = w;
 		}
 		if (text != null)
 		{
-			if (scan.priceWidget == null && text.contains("each"))
+			if (scan.priceText == null && text.contains("each"))
 			{
-				scan.priceWidget = w;
+				scan.priceText = text;
 			}
-			else if (scan.coinsWidget == null && text.contains("coins"))
+			else if (scan.coinsText == null && text.contains("coins"))
 			{
 				// Single-qty rows have a "X,XXX coins" widget but no "each" line.
 				// Captured for the qty=1 fallback in tryParseRowAt.
-				scan.coinsWidget = w;
+				scan.coinsText = text;
 			}
 		}
 		return true;
@@ -392,19 +377,11 @@ public class GEHistoryService
 	private static final class RowScan
 	{
 		Widget itemWidget;
-		Widget priceWidget;
-		Widget coinsWidget;
+		String priceText;
+		String coinsText;
 	}
 
-	/** Price text is "<col=...>X coins</col><br>= Y each" — the per-item price is after the '='. */
-	private static long parsePerItemPrice(Widget widget)
-	{
-		return (widget == null) ? -1 : parsePerItemPriceFromText(widget.getText());
-	}
-
-	/** String-level entry point for {@link #parsePerItemPrice}, package-private
-	 *  so unit tests can exercise the parsing logic without mocking
-	 *  {@link Widget}.
+	/** Price text is "<col=...>X coins</col><br>= Y each" — the per-item price is after the '='.
 	 *  <p>
 	 *  Strips HTML tags <em>before</em> seeking the '=' separator. If the seek
 	 *  runs on the raw text first, the '=' inside {@code <col=ffb83f>} can win
@@ -412,28 +389,20 @@ public class GEHistoryService
 	 *  row), the substring starts mid-tag at {@code "=ffb83f>…"}, and
 	 *  {@link #stripHtmlTags} can no longer strip the fragment because its
 	 *  regex requires a leading '<'. The orphaned hex digits then leak into
-	 *  {@link #parseDigits} and concatenate with the trailing quantity —
+	 *  {@link GpUtils#parseDigits} and concatenate with the trailing quantity —
 	 *  the {@code 83 × 10^n + qty} corruption pattern observed in production
 	 *  (Flip-Smart/flip-smart#689). Tag-stripping first removes that whole
 	 *  failure mode regardless of which widget shape RuneLite returns. */
 	static long parsePerItemPriceFromText(String text)
 	{
-		if (text == null || text.isEmpty()) return -1;
 		String cleaned = stripHtmlTags(text);
 		int eqIdx = cleaned.lastIndexOf('=');
 		String slice = (eqIdx >= 0) ? cleaned.substring(eqIdx) : cleaned;
-		return parseDigits(slice);
+		return GpUtils.parseDigits(slice);
 	}
 
 	/** Leading total from a "X,XXX coins[(gross - tax)]" widget, ignoring any
-	 *  parenthesized tax breakdown so parseDigits doesn't concatenate them. */
-	private static long parseLeadingTotal(Widget widget)
-	{
-		return (widget == null) ? -1 : parseLeadingTotalFromText(widget.getText());
-	}
-
-	/** String-level entry point for {@link #parseLeadingTotal}, package-private
-	 *  for the same testing reason as {@link #parsePerItemPriceFromText}.
+	 *  parenthesized tax breakdown so parseDigits doesn't concatenate them.
 	 *  Same tag-strip-first discipline: today the raw widget text always wraps
 	 *  the parenthesized tax breakdown inside the same {@code <col>} as the
 	 *  total, so the {@code indexOf('(')} seek would produce the correct head
@@ -441,11 +410,10 @@ public class GEHistoryService
 	 *  shape, so we strip first defensively. */
 	static long parseLeadingTotalFromText(String text)
 	{
-		if (text == null || text.isEmpty()) return -1;
 		String cleaned = stripHtmlTags(text);
 		int parenIdx = cleaned.indexOf('(');
 		String head = (parenIdx >= 0) ? cleaned.substring(0, parenIdx) : cleaned;
-		return parseDigits(head);
+		return GpUtils.parseDigits(head);
 	}
 
 	/** Strip HTML-like tags (e.g. {@code <col=ffb83f>}, {@code <br>}, {@code </col>})
@@ -497,7 +465,7 @@ public class GEHistoryService
 
 	private void backfillOfflineFills(List<GEHistoryEntry> entries)
 	{
-		if (!session.isOfflineSyncCompleted() || entries.isEmpty())
+		if (!session.isOfflineSyncCompleted())
 		{
 			return;
 		}
@@ -545,21 +513,6 @@ public class GEHistoryService
 					catch (Exception e) { log.debug("onBackfillComplete callback threw: {}", e.getMessage()); }
 				}
 			});
-	}
-
-	private static long parseDigits(String text)
-	{
-		if (text == null) return -1;
-		String cleaned = text.replaceAll("\\D", "");
-		if (cleaned.isEmpty()) return -1;
-		try
-		{
-			return Long.parseLong(cleaned);
-		}
-		catch (NumberFormatException e)
-		{
-			return -1;
-		}
 	}
 
 	@SafeVarargs

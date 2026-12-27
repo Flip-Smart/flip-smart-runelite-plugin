@@ -123,7 +123,7 @@ public final class GeOfferDescriptionFormatter
 		long listedSellPrice,
 		int quantity)
 	{
-		int taxPerItem = calculateTaxPerItem(itemId, listedSellPrice);
+		int taxPerItem = GeTax.taxFor(itemId, listedSellPrice);
 
 		StringBuilder sb = new StringBuilder()
 			// AC3 — Breakeven (fixed, depends only on recorded buy price + tax)
@@ -144,7 +144,7 @@ public final class GeOfferDescriptionFormatter
 		{
 			return label + "?";
 		}
-		long breakeven = calculateBreakevenPrice(itemId, recordedBuyPrice);
+		long breakeven = GeTax.breakevenSellPrice(itemId, recordedBuyPrice);
 		return label + colorTag(COLOR_WHITE) + formatExact(breakeven) + " gp</col>";
 	}
 
@@ -184,16 +184,6 @@ public final class GeOfferDescriptionFormatter
 		}
 		sb.append("</col>");
 		return sb.toString();
-	}
-
-	static long calculateBreakevenPrice(int itemId, long recordedBuyPrice)
-	{
-		return GeTax.breakevenSellPrice(itemId, recordedBuyPrice);
-	}
-
-	static int calculateTaxPerItem(int itemId, long sellPrice)
-	{
-		return GeTax.taxFor(itemId, sellPrice);
 	}
 
 	private static String colorForProfit(long totalProfit)

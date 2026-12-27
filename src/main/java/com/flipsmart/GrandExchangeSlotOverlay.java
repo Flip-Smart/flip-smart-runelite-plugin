@@ -8,7 +8,6 @@ import com.flipsmart.util.GpUtils;
 import java.text.NumberFormat;
 import java.util.List;
 import javax.inject.Inject;
-import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.GrandExchangeOffer;
 import net.runelite.api.GrandExchangeOfferState;
@@ -24,7 +23,6 @@ import java.awt.*;
  * Overlay that draws timer and competitiveness indicators directly on the
  * native Grand Exchange interface slots.
  */
-@Slf4j
 public class GrandExchangeSlotOverlay extends Overlay
 {
 	// GE Interface constants
@@ -53,10 +51,11 @@ public class GrandExchangeSlotOverlay extends Overlay
 	private static final Color COLOR_FLIP_ASSIST_GLOW = new Color(255, 185, 50);  // Orange glow for flip assist
 
 	// Adjustment highlight color — amber pulse to draw attention without conflicting with red/green
+	private static final String DIVIDER = "---";
 	private static final NumberFormat NUMBER_FORMAT = NumberFormat.getIntegerInstance();
 
-	// Slots with pending adjustment recommendations (slot -> recommended price)
-	private final java.util.Map<Integer, Long> adjustmentHighlights = new java.util.concurrent.ConcurrentHashMap<>();
+	// Slots with pending adjustment recommendations
+	private final java.util.Set<Integer> adjustmentHighlights = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
 	// Slots whose orange box must persist across focus changes because the player skipped
 	// their maintenance action and it is still within its cooldown. Transient clears
@@ -82,13 +81,10 @@ public class GrandExchangeSlotOverlay extends Overlay
 
 	/**
 	 * Set an adjustment highlight on a GE slot to draw attention to a stale offer.
-	 *
-	 * @param slot GE slot index
-	 * @param recommendedPrice The recommended adjustment price
 	 */
-	public void setAdjustmentHighlight(int slot, long recommendedPrice)
+	public void setAdjustmentHighlight(int slot)
 	{
-		adjustmentHighlights.put(slot, recommendedPrice);
+		adjustmentHighlights.add(slot);
 	}
 
 	/**
@@ -127,7 +123,7 @@ public class GrandExchangeSlotOverlay extends Overlay
 
 	public boolean hasAdjustmentHighlight(int slot)
 	{
-		return adjustmentHighlights.containsKey(slot) || stickyAdjustmentSlots.contains(slot);
+		return adjustmentHighlights.contains(slot) || stickyAdjustmentSlots.contains(slot);
 	}
 
 	/**
@@ -181,10 +177,24 @@ public class GrandExchangeSlotOverlay extends Overlay
 			return null;
 		}
 
-		TooltipData tooltip = renderAllSlots(graphics, offers);
-		if (tooltip != null)
+		net.runelite.api.Point mouse = client.getMouseCanvasPosition();
+		GrandExchangeOffer hovered = null;
+		for (int slot = 0; slot < Math.min(offers.length, GE_MAX_SLOTS); slot++)
 		{
-			drawPriceTooltip(graphics, tooltip.x, tooltip.y, tooltip.offer, tooltip.wikiPrice, tooltip.offerPrice, tooltip.buyPrice);
+			Rectangle bounds = offers[slot].getState() == GrandExchangeOfferState.EMPTY ? null : visibleBounds(getSlotWidget(slot));
+			if (bounds == null)
+			{
+				continue;
+			}
+			renderAmberGlow(graphics, bounds, slot);
+			if (mouse != null && bounds.contains(mouse.getX(), mouse.getY()))
+			{
+				hovered = offers[slot];
+			}
+		}
+		if (hovered != null)
+		{
+			drawPriceTooltip(graphics, mouse.getX() + 15, mouse.getY() - 30, hovered);
 		}
 
 		return null;
@@ -228,65 +238,6 @@ public class GrandExchangeSlotOverlay extends Overlay
 	}
 
 	/**
-	 * Data class for tooltip information
-	 */
-	private static class TooltipData
-	{
-		GrandExchangeOffer offer;
-		WikiPrice wikiPrice;
-		long offerPrice;
-		int x;
-		int y;
-		Long buyPrice; // null if no buy price on record or not a sell offer
-	}
-
-	/**
-	 * Render all GE slots and return tooltip data if mouse is hovering
-	 */
-	private TooltipData renderAllSlots(Graphics2D graphics, GrandExchangeOffer[] offers)
-	{
-		TooltipData tooltip = null;
-
-		for (int slot = 0; slot < Math.min(offers.length, GE_MAX_SLOTS); slot++)
-		{
-			TooltipData slotTooltip = renderSlot(graphics, slot, offers[slot]);
-			if (slotTooltip != null)
-			{
-				tooltip = slotTooltip;
-			}
-		}
-
-		return tooltip;
-	}
-
-	/**
-	 * Render a single GE slot's overlays
-	 */
-	private TooltipData renderSlot(Graphics2D graphics, int slot, GrandExchangeOffer offer)
-	{
-		if (offer.getState() == GrandExchangeOfferState.EMPTY)
-		{
-			return null;
-		}
-
-		Widget slotWidget = getSlotWidget(slot);
-		if (slotWidget == null || slotWidget.isHidden())
-		{
-			return null;
-		}
-
-		Rectangle bounds = slotWidget.getBounds();
-		if (bounds == null || bounds.width == 0)
-		{
-			return null;
-		}
-
-		renderAmberGlow(graphics, bounds, slot);
-
-		return checkForTooltip(bounds, offer);
-	}
-
-	/**
 	 * Render the amber Flip Assist glow for the slot, if any. The competitiveness border and the
 	 * timer are native widget manipulations (GeSlotWidgetDecorator), not drawn here, so they always
 	 * sit under the game's hover text.
@@ -296,7 +247,7 @@ public class GrandExchangeSlotOverlay extends Overlay
 		// A current-action highlight (bright amber pulse) always wins over a skipped-item
 		// reminder on the same slot; a sticky-only slot renders dimmed so it reads as
 		// secondary and never competes with the slot the Flip Assist panel is prompting.
-		if (adjustmentHighlights.containsKey(slot))
+		if (adjustmentHighlights.contains(slot))
 		{
 			drawOrangeGlow(graphics, bounds);
 		}
@@ -304,37 +255,6 @@ public class GrandExchangeSlotOverlay extends Overlay
 		{
 			drawDimReminderGlow(graphics, bounds);
 		}
-	}
-
-	/**
-	 * Check if mouse is hovering over slot and return tooltip data
-	 */
-	private TooltipData checkForTooltip(Rectangle bounds, GrandExchangeOffer offer)
-	{
-		net.runelite.api.Point mousePos = client.getMouseCanvasPosition();
-		if (mousePos == null || !bounds.contains(mousePos.getX(), mousePos.getY()))
-		{
-			return null;
-		}
-
-		TooltipData tooltip = new TooltipData();
-		tooltip.offer = offer;
-		tooltip.wikiPrice = plugin.getWikiPrice(offer.getItemId());
-		tooltip.offerPrice = offer.getPrice();
-		tooltip.x = mousePos.getX() + 15;
-		tooltip.y = mousePos.getY() - 30;
-
-		if (!isOfferBuyType(offer) && config.showProfitLoss())
-		{
-			tooltip.buyPrice = getBuyPriceForItem(offer.getItemId(), offer.getTotalQuantity());
-		}
-
-		if (tooltip.wikiPrice == null)
-		{
-			plugin.refreshWikiPrices();
-		}
-
-		return tooltip;
 	}
 
 	private Long getBuyPriceForItem(int itemId, int quantity)
@@ -349,59 +269,53 @@ public class GrandExchangeSlotOverlay extends Overlay
 	 */
 	private Widget getSlotWidget(int slot)
 	{
-		// The GE interface has slot containers at different child IDs
-		// Main GE view: slots are children 7-14 of group 465
-		Widget slotWidget = client.getWidget(GE_INTERFACE_GROUP, GE_SLOT_CONTAINER_START + slot);
+		return client.getWidget(GE_INTERFACE_GROUP, GE_SLOT_CONTAINER_START + slot);
+	}
 
-		if (slotWidget != null && !slotWidget.isHidden())
-		{
-			return slotWidget;
-		}
-
-		return null;
+	/** Bounds of a widget that is on screen with a real size, or null. */
+	private static Rectangle visibleBounds(Widget widget)
+	{
+		Rectangle bounds = widget == null || widget.isHidden() ? null : widget.getBounds();
+		return bounds == null || bounds.width == 0 ? null : bounds;
 	}
 
 	/**
 	 * Draw a custom tooltip with background showing real-time insta prices
 	 */
-	private void drawPriceTooltip(Graphics2D graphics, int x, int y, GrandExchangeOffer offer,
-								  WikiPrice wikiPrice, long offerPrice, Long buyPrice)
+	private void drawPriceTooltip(Graphics2D graphics, int x, int y, GrandExchangeOffer offer)
 	{
-		boolean isBuy = isOfferBuyType(offer);
+		boolean isBuy = OfferSignal.isBuyState(offer.getState());
+		int itemId = offer.getItemId();
+		long offerPrice = offer.getPrice();
+		WikiPrice wikiPrice = plugin.getWikiPrice(itemId);
+		if (wikiPrice != null && wikiPrice.instaBuy <= 0 && wikiPrice.instaSell <= 0)
+		{
+			wikiPrice = null;
+		}
+		Long buyPrice = !isBuy && config.showProfitLoss() ? getBuyPriceForItem(itemId, offer.getTotalQuantity()) : null;
 
 		Font originalFont = graphics.getFont();
 		graphics.setFont(new Font("Arial", Font.PLAIN, 11));
-		FontMetrics fm = graphics.getFontMetrics();
 
-		List<String> lines = buildTooltipLines(wikiPrice, offerPrice, buyPrice, isBuy, offer.getTotalQuantity(), offer.getItemId());
-		Color yourPriceColor = determineYourPriceColor(wikiPrice, offerPrice, isBuy);
-
-		drawTooltipBackground(graphics, x, y, lines, fm);
-		drawTooltipText(graphics, x, y, lines, yourPriceColor, fm);
+		drawTooltip(graphics, x, y,
+			buildTooltipLines(wikiPrice, offerPrice, buyPrice, offer.getTotalQuantity(), itemId),
+			determineYourPriceColor(wikiPrice, offerPrice, isBuy));
 
 		graphics.setFont(originalFont);
-	}
-
-	/**
-	 * Check if offer is a buy type (BUYING, BOUGHT, or CANCELLED_BUY)
-	 */
-	private boolean isOfferBuyType(GrandExchangeOffer offer)
-	{
-		return OfferSignal.isBuyState(offer.getState());
 	}
 
 	/**
 	 * Build tooltip text lines based on wiki price data
 	 */
 	private List<String> buildTooltipLines(WikiPrice wikiPrice, long offerPrice,
-													  Long buyPrice, boolean isBuy, int totalQuantity, int itemId)
+		Long buyPrice, int totalQuantity, int itemId)
 	{
 		List<String> lines = new java.util.ArrayList<>();
 
 		addPriceLines(lines, wikiPrice);
 		lines.add("Your Price: " + NUMBER_FORMAT.format(offerPrice) + " gp");
 
-		if (!isBuy && buyPrice != null && buyPrice > 0 && totalQuantity > 0)
+		if (buyPrice != null && buyPrice > 0 && totalQuantity > 0)
 		{
 			addProfitLossLine(lines, offerPrice, buyPrice, totalQuantity, itemId);
 		}
@@ -411,7 +325,7 @@ public class GrandExchangeSlotOverlay extends Overlay
 
 	private void addPriceLines(List<String> lines, WikiPrice wikiPrice)
 	{
-		if (wikiPrice == null || (wikiPrice.instaBuy <= 0 && wikiPrice.instaSell <= 0))
+		if (wikiPrice == null)
 		{
 			lines.add("Price data loading...");
 			return;
@@ -436,7 +350,7 @@ public class GrandExchangeSlotOverlay extends Overlay
 		long totalPnl = netPnlPerItem * totalQuantity;
 		double roiPercent = (netPnlPerItem / (double) buyPrice) * 100.0;
 
-		lines.add("---");
+		lines.add(DIVIDER);
 
 		String formattedPnl = formatPnlValue(totalPnl);
 		String label = totalPnl >= 0 ? "Profit: " : "Loss: ";
@@ -458,7 +372,7 @@ public class GrandExchangeSlotOverlay extends Overlay
 	 */
 	private Color determineYourPriceColor(WikiPrice wikiPrice, long offerPrice, boolean isBuy)
 	{
-		if (wikiPrice == null || (wikiPrice.instaBuy <= 0 && wikiPrice.instaSell <= 0))
+		if (wikiPrice == null)
 		{
 			return Color.WHITE;
 		}
@@ -471,93 +385,52 @@ public class GrandExchangeSlotOverlay extends Overlay
 	}
 
 	/**
-	 * Draw tooltip background and border
+	 * Draw tooltip background, border and text
 	 */
-	private static final int DIVIDER_HEIGHT = 6;
-
-	private void drawTooltipBackground(Graphics2D graphics, int x, int y, List<String> lines, FontMetrics fm)
+	private void drawTooltip(Graphics2D graphics, int x, int y, List<String> lines, Color yourPriceColor)
 	{
-		int lineHeight = fm.getHeight();
+		FontMetrics fm = graphics.getFontMetrics();
 		int padding = 5;
-		int maxWidth = lines.stream()
-			.filter(l -> !l.equals("---"))
-			.mapToInt(fm::stringWidth).max().orElse(0);
-		int tooltipWidth = maxWidth + padding * 2;
-
-		int textLines = (int) lines.stream().filter(l -> !l.equals("---")).count();
-		int dividers = (int) lines.stream().filter(l -> l.equals("---")).count();
-		int tooltipHeight = lineHeight * textLines + DIVIDER_HEIGHT * dividers + padding * 2;
-
-		graphics.setColor(new Color(30, 30, 30, 220));
-		graphics.fillRoundRect(x, y, tooltipWidth, tooltipHeight, 4, 4);
-
-		graphics.setColor(new Color(80, 80, 80));
-		graphics.drawRoundRect(x, y, tooltipWidth, tooltipHeight, 4, 4);
-	}
-
-	/**
-	 * Draw tooltip text lines
-	 */
-	private void drawTooltipText(Graphics2D graphics, int x, int y, List<String> lines,
-								 Color yourPriceColor, FontMetrics fm)
-	{
-		int padding = 5;
-		int textY = y + padding + fm.getAscent();
-		int maxWidth = lines.stream()
-			.filter(l -> !l.equals("---"))
-			.mapToInt(fm::stringWidth).max().orElse(0);
-
+		int dividerHeight = 6;
+		int maxWidth = 0;
+		int height = padding * 2;
 		for (String line : lines)
 		{
-			if (line.equals("---"))
-			{
-				int dividerY = textY - fm.getAscent() + DIVIDER_HEIGHT / 2;
-				graphics.setColor(new Color(80, 80, 80));
-				graphics.drawLine(x + padding, dividerY, x + padding + maxWidth, dividerY);
-				textY += DIVIDER_HEIGHT;
-			}
-			else
-			{
-				drawTooltipLine(graphics, line, x + padding, textY, yourPriceColor, fm);
-				textY += fm.getHeight();
-			}
+			boolean divider = line.equals(DIVIDER);
+			height += divider ? dividerHeight : fm.getHeight();
+			maxWidth = Math.max(maxWidth, divider ? 0 : fm.stringWidth(line));
 		}
-	}
 
-	/**
-	 * Draw a single tooltip line with appropriate coloring
-	 */
-	private void drawTooltipLine(Graphics2D graphics, String line, int x, int y, Color yourPriceColor, FontMetrics fm)
-	{
-		if (line.startsWith("Your Price:"))
-		{
-			String prefix = "Your Price: ";
-			graphics.setColor(Color.WHITE);
-			graphics.drawString(prefix, x, y);
+		graphics.setColor(new Color(30, 30, 30, 220));
+		graphics.fillRoundRect(x, y, maxWidth + padding * 2, height, 4, 4);
 
-			graphics.setColor(yourPriceColor);
-			graphics.drawString(line.substring(prefix.length()), x + fm.stringWidth(prefix), y);
-		}
-		else if (line.startsWith("Profit:"))
+		Color lineColor = new Color(80, 80, 80);
+		graphics.setColor(lineColor);
+		graphics.drawRoundRect(x, y, maxWidth + padding * 2, height, 4, 4);
+
+		int textX = x + padding;
+		int textY = y + padding + fm.getAscent();
+		for (String line : lines)
 		{
-			String prefix = "Profit: ";
+			if (line.equals(DIVIDER))
+			{
+				int dividerY = textY - fm.getAscent() + dividerHeight / 2;
+				graphics.setColor(lineColor);
+				graphics.drawLine(textX, dividerY, textX + maxWidth, dividerY);
+				textY += dividerHeight;
+				continue;
+			}
+
+			Color valueColor = line.startsWith("Your Price:") ? yourPriceColor
+				: line.startsWith("Profit:") ? getCompetitiveColor()
+				: line.startsWith("Loss:") ? getUncompetitiveColor()
+				: Color.WHITE;
+			String label = line.substring(0, line.indexOf(':') + 1);
 			graphics.setColor(Color.WHITE);
-			graphics.drawString(prefix, x, y);
-			graphics.setColor(getCompetitiveColor());
-			graphics.drawString(line.substring(prefix.length()), x + fm.stringWidth(prefix), y);
-		}
-		else if (line.startsWith("Loss:"))
-		{
-			String prefix = "Loss: ";
-			graphics.setColor(Color.WHITE);
-			graphics.drawString(prefix, x, y);
-			graphics.setColor(getUncompetitiveColor());
-			graphics.drawString(line.substring(prefix.length()), x + fm.stringWidth(prefix), y);
-		}
-		else
-		{
-			graphics.setColor(Color.WHITE);
-			graphics.drawString(line, x, y);
+			graphics.drawString(label, textX, textY);
+			graphics.setColor(valueColor);
+			graphics.drawString(line.substring(label.length()), textX + fm.stringWidth(label), textY);
+			textY += fm.getHeight();
 		}
 	}
 
@@ -610,21 +483,17 @@ public class GrandExchangeSlotOverlay extends Overlay
 
 		for (int slot = 0; slot < Math.min(offers.length, GE_MAX_SLOTS); slot++)
 		{
-			Widget slotWidget = client.getWidget(GE_INTERFACE_GROUP, GE_SLOT_CONTAINER_START + slot);
+			Widget slotWidget = getSlotWidget(slot);
 			if (offers[slot].getState() != GrandExchangeOfferState.EMPTY
 				|| slotWidget == null || slotWidget.isHidden())
 			{
 				continue;
 			}
 
-			Widget buttonWidget = slotWidget.getChild(buttonChild);
-			if (buttonWidget != null && !buttonWidget.isHidden())
+			Rectangle bounds = visibleBounds(slotWidget.getChild(buttonChild));
+			if (bounds != null)
 			{
-				Rectangle bounds = buttonWidget.getBounds();
-				if (bounds != null && bounds.width > 0)
-				{
-					drawOrangeGlow(graphics, bounds);
-				}
+				drawOrangeGlow(graphics, bounds);
 			}
 		}
 	}
@@ -641,8 +510,7 @@ public class GrandExchangeSlotOverlay extends Overlay
 			return;
 		}
 
-		int childId = -1;
-
+		int childId;
 		switch (step)
 		{
 			case SET_QUANTITY:
@@ -660,30 +528,18 @@ public class GrandExchangeSlotOverlay extends Overlay
 				return;
 		}
 
-		Widget targetWidget = offerContainer.getChild(childId);
-
-		if (targetWidget != null && !targetWidget.isHidden())
+		Rectangle bounds = visibleBounds(offerContainer.getChild(childId));
+		if (bounds == null)
 		{
-			Rectangle bounds = targetWidget.getBounds();
-			if (bounds != null && bounds.width > 0)
-			{
-				// For quantity/price buttons, shrink the highlight to fit just the button area
-				// These widgets include extra space above/below the actual button
-				if (step == FlipAssistOverlay.FlipAssistStep.SET_QUANTITY ||
-					step == FlipAssistOverlay.FlipAssistStep.SET_PRICE ||
-					step == FlipAssistOverlay.FlipAssistStep.SET_SELL_PRICE)
-				{
-					int shrinkAmount = bounds.height / 3;
-					bounds = new Rectangle(
-						bounds.x,
-						bounds.y + shrinkAmount / 2,
-						bounds.width,
-						bounds.height - shrinkAmount
-					);
-				}
-				drawOrangeGlow(graphics, bounds);
-			}
+			return;
 		}
+		// The quantity/price widgets include extra space above/below the actual button
+		if (childId != GE_OFFER_CONFIRM_BUTTON_CHILD)
+		{
+			int shrinkAmount = bounds.height / 3;
+			bounds = new Rectangle(bounds.x, bounds.y + shrinkAmount / 2, bounds.width, bounds.height - shrinkAmount);
+		}
+		drawOrangeGlow(graphics, bounds);
 	}
 
 	/**
@@ -698,14 +554,7 @@ public class GrandExchangeSlotOverlay extends Overlay
 		// Draw outer glow layers
 		for (int i = 3; i >= 1; i--)
 		{
-			int alpha = (int) ((40 + 30 * pulseAlpha) / i);
-			Color glowColor = new Color(
-				COLOR_FLIP_ASSIST_GLOW.getRed(),
-				COLOR_FLIP_ASSIST_GLOW.getGreen(),
-				COLOR_FLIP_ASSIST_GLOW.getBlue(),
-				alpha
-			);
-			graphics.setColor(glowColor);
+			graphics.setColor(glowColor((int) ((40 + 30 * pulseAlpha) / i)));
 			graphics.setStroke(new BasicStroke(i * 2.0f));
 			graphics.drawRoundRect(
 				bounds.x - i * 2,
@@ -717,14 +566,17 @@ public class GrandExchangeSlotOverlay extends Overlay
 		}
 
 		// Draw inner border
-		int borderAlpha = (int) (180 + 75 * pulseAlpha);
-		Color borderColor = new Color(
-			COLOR_FLIP_ASSIST_GLOW.getRed(),
-			COLOR_FLIP_ASSIST_GLOW.getGreen(),
-			COLOR_FLIP_ASSIST_GLOW.getBlue(),
-			borderAlpha
-		);
-		graphics.setColor(borderColor);
+		drawGlowBorder(graphics, bounds, (int) (180 + 75 * pulseAlpha));
+	}
+
+	private static Color glowColor(int alpha)
+	{
+		return new Color(COLOR_FLIP_ASSIST_GLOW.getRed(), COLOR_FLIP_ASSIST_GLOW.getGreen(), COLOR_FLIP_ASSIST_GLOW.getBlue(), alpha);
+	}
+
+	private static void drawGlowBorder(Graphics2D graphics, Rectangle bounds, int alpha)
+	{
+		graphics.setColor(glowColor(alpha));
 		graphics.setStroke(new BasicStroke(2));
 		graphics.drawRoundRect(bounds.x, bounds.y, bounds.width, bounds.height, 4, 4);
 	}
@@ -737,15 +589,7 @@ public class GrandExchangeSlotOverlay extends Overlay
 	private void drawDimReminderGlow(Graphics2D graphics, Rectangle bounds)
 	{
 		Stroke originalStroke = graphics.getStroke();
-		Color reminderColor = new Color(
-			COLOR_FLIP_ASSIST_GLOW.getRed(),
-			COLOR_FLIP_ASSIST_GLOW.getGreen(),
-			COLOR_FLIP_ASSIST_GLOW.getBlue(),
-			90
-		);
-		graphics.setColor(reminderColor);
-		graphics.setStroke(new BasicStroke(2));
-		graphics.drawRoundRect(bounds.x, bounds.y, bounds.width, bounds.height, 4, 4);
+		drawGlowBorder(graphics, bounds, 90);
 		graphics.setStroke(originalStroke);
 	}
 }

@@ -97,36 +97,19 @@ public class ActiveOfferAdvisorService
 					onSurfacePrice.accept(resp);
 				}
 				break;
-			case HANDOFF:
-				dispositions.remove(itemId);
-				if (onClearSurface != null)
-				{
-					onClearSurface.accept(itemId);
-				}
-				if (onHandoff != null)
-				{
-					resp.setItemIdHint(itemId);
-					onHandoff.accept(resp);
-				}
-				break;
-			case NONE:
 			default:
 				dispositions.remove(itemId);
 				if (onClearSurface != null)
 				{
 					onClearSurface.accept(itemId);
 				}
+				if (disposition == OfferDisposition.HANDOFF && onHandoff != null)
+				{
+					resp.setItemIdHint(itemId);
+					onHandoff.accept(resp);
+				}
 				break;
 		}
-	}
-
-	static OfferAdviceRequest buildSnapshot(
-		OfferRecord offer,
-		WikiPrice market,
-		Long userAvgBuyPrice,
-		Integer dailyVolume)
-	{
-		return buildSnapshot(offer, market, userAvgBuyPrice, dailyVolume, null, CourierState.EMPTY);
 	}
 
 	/**
@@ -154,27 +137,25 @@ public class ActiveOfferAdvisorService
 		CourierState courier)
 	{
 		boolean isSell = !offer.isBuy();
-		long lastFill = offer.getLastActivityAtMillis();
-		CourierState c = courier == null ? CourierState.EMPTY : courier;
 		return OfferAdviceRequest.builder()
 			.itemId(offer.getItemId())
 			.pool(OfferPoolClassifier.classify(dailyVolume))
 			.side(isSell ? "sell" : "buy")
 			.stage(offer.getOfferStage())
-			.listedAtMillis(offer.getCreatedAtMillis())
+			.listedAt(OfferAdviceRequest.toIsoUtc(offer.getCreatedAtMillis()))
 			.listedPrice(offer.getPrice())
 			.listedQuantity(offer.getTotalQuantity())
 			.filledQuantity(offer.getFilledQuantity())
-			.lastFillAtMillis(lastFill > 0 ? lastFill : null)
+			.lastFillAt(OfferAdviceRequest.toIsoUtc(offer.getLastActivityAtMillis()))
 			.currentMarketHigh(market == null ? null : market.instaBuy)
 			.currentMarketLow(market == null ? null : market.instaSell)
 			// Now carried for buys too — the margin-decay exit (AC2) needs the
 			// avg buy price on a partially-filled buy.
 			.userAvgBuyPrice(userAvgBuyPrice)
 			.originalMargin(originalMargin)
-			.previousPositionMargin(c.getPreviousPositionMargin())
-			.consecutiveMarginDecreases(c.getConsecutiveMarginDecreases())
-			.cumulativeMarginReductionPct(c.getCumulativeMarginReductionPct())
+			.previousPositionMargin(courier.getPreviousPositionMargin())
+			.consecutiveMarginDecreases(courier.getConsecutiveMarginDecreases())
+			.cumulativeMarginReductionPct(courier.getCumulativeMarginReductionPct())
 			.build();
 	}
 }

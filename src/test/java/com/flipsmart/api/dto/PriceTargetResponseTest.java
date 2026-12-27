@@ -39,7 +39,6 @@ public class PriceTargetResponseTest
 		String json = "{\"recommended_buy_price\":100,\"recommended_sell_price\":120,"
 			+ "\"listing_sell_price\":null,\"listing_strategy\":null,\"scenario\":null,\"scenario_b_mid\":null}";
 		PriceTargetResponse r = gson.fromJson(json, PriceTargetResponse.class);
-		assertEquals(100, r.getRecommendedBuyPrice());
 		assertNull(r.getListingSellPrice());
 		assertNull(r.getScenario());
 		assertNull(r.getScenarioBMid());

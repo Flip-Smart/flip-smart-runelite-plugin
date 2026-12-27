@@ -55,6 +55,10 @@ public class EconomySwitchTest
 		inject("configManager", configManager);
 		inject("gson", new Gson());
 		inject("geSlotDecorator", mock(GeSlotWidgetDecorator.class));
+		inject("exitTradesController", mock(com.flipsmart.exit.ExitTradesController.class));
+		inject("manualAdjustmentTracker", mock(ManualAdjustmentTracker.class));
+		inject("activeOfferAdvisorService", mock(ActiveOfferAdvisorService.class));
+		inject("autoRecommendService", mock(AutoRecommendService.class));
 	}
 
 	@After

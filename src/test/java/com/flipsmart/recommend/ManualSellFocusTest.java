@@ -19,13 +19,13 @@ public class ManualSellFocusTest
 	@Test
 	public void prefersThePanelDisplayedPrice()
 	{
-		assertEquals(Long.valueOf(120), ManualSellFocus.resolveSellPrice(120L, 110L, 100));
+		assertEquals(Long.valueOf(120), ManualSellFocus.resolveSellPrice(120L, 110L, 100, null));
 	}
 
 	@Test
 	public void fallsBackToTheSessionRecommendedPriceWhenThePanelHasNone()
 	{
-		assertEquals(Long.valueOf(110), ManualSellFocus.resolveSellPrice(null, 110L, 100));
+		assertEquals(Long.valueOf(110), ManualSellFocus.resolveSellPrice(null, 110L, 100, null));
 	}
 
 	@Test
@@ -35,22 +35,22 @@ public class ManualSellFocusTest
 		// the offer store is enough to price the exit.
 		assertEquals(
 			Long.valueOf(SmartSellPricer.calculateMinProfitableSellPrice(100)),
-			ManualSellFocus.resolveSellPrice(null, null, 100));
+			ManualSellFocus.resolveSellPrice(null, null, 100, null));
 	}
 
 	@Test
 	public void treatsNonPositivePricesAsAbsent()
 	{
-		assertEquals(Long.valueOf(110), ManualSellFocus.resolveSellPrice(0L, 110L, 100));
+		assertEquals(Long.valueOf(110), ManualSellFocus.resolveSellPrice(0L, 110L, 100, null));
 		assertEquals(
 			Long.valueOf(SmartSellPricer.calculateMinProfitableSellPrice(100)),
-			ManualSellFocus.resolveSellPrice(-1L, 0L, 100));
+			ManualSellFocus.resolveSellPrice(-1L, 0L, 100, null));
 	}
 
 	@Test
 	public void unresolvableWithoutAnyPriceOrBuyBasis()
 	{
-		assertNull(ManualSellFocus.resolveSellPrice(null, null, 0));
+		assertNull(ManualSellFocus.resolveSellPrice(null, null, 0, null));
 	}
 
 	@Test
@@ -59,7 +59,7 @@ public class ManualSellFocusTest
 		// A basis-derived price must clear the 2% GE tax, else the "fix" would hand the
 		// player a guaranteed loss instead of no price at all.
 		int basis = 1_000_000;
-		Long resolved = ManualSellFocus.resolveSellPrice(null, null, basis);
+		Long resolved = ManualSellFocus.resolveSellPrice(null, null, basis, null);
 		assertEquals(true, resolved != null && resolved * 0.98 > basis);
 	}
 }

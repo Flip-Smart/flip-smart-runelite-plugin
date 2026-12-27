@@ -3,11 +3,6 @@ package com.flipsmart;
 import com.flipsmart.domain.flip.ActiveFlip;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -31,8 +26,7 @@ public class ActiveFlipsSnapshotPushService
 
 	private final FlipSmartApiClient apiClient;
 	private final PlayerSession session;
-	private ScheduledExecutorService scheduler; // NOPMD DoNotUseThreads - desktop plugin, not J2EE
-	private final AtomicReference<ScheduledFuture<?>> pending = new AtomicReference<>();
+	private final SnapshotPushScheduler scheduler = new SnapshotPushScheduler("flipsmart-active-flips-push", DEBOUNCE_MS);
 	private final AtomicReference<String> lastDelivered = new AtomicReference<>();
 
 	@Inject
@@ -40,24 +34,6 @@ public class ActiveFlipsSnapshotPushService
 	{
 		this.apiClient = apiClient;
 		this.session = session;
-	}
-
-	/** The live scheduler, created on first use and replaced if a shutdown terminated it. */
-	private ScheduledExecutorService scheduler() // NOPMD DoNotUseThreads
-	{
-		synchronized (this)
-		{
-			if (scheduler == null || scheduler.isShutdown())
-			{
-				scheduler = Executors.newSingleThreadScheduledExecutor(r -> // NOPMD DoNotUseThreads
-				{
-					Thread t = new Thread(r, "flipsmart-active-flips-push"); // NOPMD DoNotUseThreads
-					t.setDaemon(true);
-					return t;
-				});
-			}
-			return scheduler;
-		}
 	}
 
 	/**
@@ -83,22 +59,7 @@ public class ActiveFlipsSnapshotPushService
 	 */
 	public void scheduleSnapshotPush(Supplier<List<ActiveFlip>> flipsSupplier)
 	{
-		try
-		{
-			ScheduledFuture<?> previous = pending.getAndSet(
-				scheduler().schedule(() -> doPush(flipsSupplier), DEBOUNCE_MS, TimeUnit.MILLISECONDS));
-			if (previous != null)
-			{
-				previous.cancel(false);
-			}
-		}
-		catch (RejectedExecutionException e)
-		{
-			if (log.isDebugEnabled())
-			{
-				log.debug("active flips snapshot schedule rejected (shutting down): {}", e.getMessage());
-			}
-		}
+		scheduler.schedule(() -> doPush(flipsSupplier));
 	}
 
 	/** Force the next push through even if the projection is unchanged (TTL refresh). */
@@ -109,18 +70,7 @@ public class ActiveFlipsSnapshotPushService
 
 	public void shutdown()
 	{
-		ScheduledFuture<?> previous = pending.getAndSet(null);
-		if (previous != null)
-		{
-			previous.cancel(false);
-		}
-		synchronized (this)
-		{
-			if (scheduler != null)
-			{
-				scheduler.shutdownNow(); // NOPMD DoNotUseThreads
-			}
-		}
+		scheduler.shutdown();
 	}
 
 	/**
@@ -164,19 +114,13 @@ public class ActiveFlipsSnapshotPushService
 				})
 				.exceptionally(e ->
 				{
-					if (log.isDebugEnabled())
-					{
-						log.debug("active flips snapshot push failed: {}", e.getMessage());
-					}
+					log.debug("active flips snapshot push failed: {}", e.getMessage());
 					return null;
 				});
 		}
 		catch (RuntimeException e)
 		{
-			if (log.isDebugEnabled())
-			{
-				log.debug("active flips snapshot push threw: {}", e.getMessage());
-			}
+			log.debug("active flips snapshot push threw: {}", e.getMessage());
 		}
 	}
 }

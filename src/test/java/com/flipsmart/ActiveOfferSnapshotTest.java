@@ -28,7 +28,7 @@ public class ActiveOfferSnapshotTest
 		OfferRecord offer = sellOffer(12345, 10, 1000, 2, System.currentTimeMillis());
 		WikiPrice market = new WikiPrice(1080, 1020);
 
-		OfferAdviceRequest req = ActiveOfferAdvisorService.buildSnapshot(offer, market, 990L, 600000);
+		OfferAdviceRequest req = ActiveOfferAdvisorService.buildSnapshot(offer, market, 990L, 600000, null, ActiveOfferAdvisorService.CourierState.EMPTY);
 
 		assertEquals(12345, req.getItemId());
 		assertEquals("high_vol", req.getPool());
@@ -46,7 +46,7 @@ public class ActiveOfferSnapshotTest
 	public void classifiesHighVolFromDailyVolume()
 	{
 		OfferRecord offer = buyOffer(1, 1, 5, System.currentTimeMillis());
-		OfferAdviceRequest req = ActiveOfferAdvisorService.buildSnapshot(offer, null, null, 600000);
+		OfferAdviceRequest req = ActiveOfferAdvisorService.buildSnapshot(offer, null, null, 600000, null, ActiveOfferAdvisorService.CourierState.EMPTY);
 		assertEquals("high_vol", req.getPool());
 		assertEquals("buy", req.getSide());
 		assertNull(req.getCurrentMarketHigh());
@@ -59,7 +59,7 @@ public class ActiveOfferSnapshotTest
 		// AC2 (#918): a partially-filled buy needs its avg buy price so the backend
 		// can compute the decaying position margin.
 		OfferRecord offer = buyOffer(1, 1, 5, System.currentTimeMillis());
-		OfferAdviceRequest req = ActiveOfferAdvisorService.buildSnapshot(offer, null, 990L, 100000);
+		OfferAdviceRequest req = ActiveOfferAdvisorService.buildSnapshot(offer, null, 990L, 100000, null, ActiveOfferAdvisorService.CourierState.EMPTY);
 		assertEquals("mid_vol", req.getPool());
 		assertEquals(Long.valueOf(990), req.getUserAvgBuyPrice());
 	}
@@ -85,7 +85,7 @@ public class ActiveOfferSnapshotTest
 	public void fourArgSnapshotDefaultsCourierStateToEmpty()
 	{
 		OfferRecord offer = buyOffer(1, 1, 5, System.currentTimeMillis());
-		OfferAdviceRequest req = ActiveOfferAdvisorService.buildSnapshot(offer, null, null, 100000);
+		OfferAdviceRequest req = ActiveOfferAdvisorService.buildSnapshot(offer, null, null, 100000, null, ActiveOfferAdvisorService.CourierState.EMPTY);
 		assertNull(req.getOriginalMargin());
 		assertNull(req.getPreviousPositionMargin());
 		assertEquals(0, req.getConsecutiveMarginDecreases());

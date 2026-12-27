@@ -22,11 +22,7 @@ public class CompletedFlip
 
 	private long sellPricePerItem;
 
-	private long sellTotal;
-
 	private String sellTime;
-
-	private long grossProfit;
 
 	private long geTax;
 

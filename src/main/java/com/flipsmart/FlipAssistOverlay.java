@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import javax.inject.Inject;
 import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
@@ -114,6 +115,8 @@ public class FlipAssistOverlay extends Overlay
 	/**
 	 * The current step in the flip assist workflow
 	 */
+	@Getter
+	@RequiredArgsConstructor
 	public enum FlipAssistStep
 	{
 		SELECT_ITEM("Select Item", "Click BUY on an empty slot"),
@@ -125,27 +128,10 @@ public class FlipAssistOverlay extends Overlay
 		SELL_ITEMS("Sell Items", "Click SELL on collected items"),
 		SET_SELL_PRICE("Set Sell Price", "Press [%s] to set: %s"),
 		CONFIRM_SELL("Confirm Sale", "Click confirm to list"),
-		WAITING_SELL("Selling...", "Listed! Waiting to sell"),
-		COMPLETE("Complete!", "Flip finished - collect GP");
+		WAITING_SELL("Selling...", "Listed! Waiting to sell");
 		
 		private final String title;
 		private final String description;
-		
-		FlipAssistStep(String title, String description)
-		{
-			this.title = title;
-			this.description = description;
-		}
-		
-		public String getTitle()
-		{
-			return title;
-		}
-		
-		public String getDescription()
-		{
-			return description;
-		}
 	}
 	
 	@Getter
@@ -185,7 +171,7 @@ public class FlipAssistOverlay extends Overlay
 		}
 		else
 		{
-			newStep = determineGEOpenStep();
+			newStep = determineGEOpenStep(flip);
 		}
 
 		currentStep = newStep;
@@ -199,17 +185,16 @@ public class FlipAssistOverlay extends Overlay
 		}
 	}
 	
-	private FlipAssistStep determineNumericInputStep()
+	private FlipAssistStep determineNumericInputStep(FocusedFlip flip)
 	{
-		final FocusedFlip flip = focusedFlip;
-		if (flip != null && isLikelyPriceInput())
+		if (isLikelyPriceInput())
 		{
 			return flip.isBuying() ? FlipAssistStep.SET_PRICE : FlipAssistStep.SET_SELL_PRICE;
 		}
 		return FlipAssistStep.SET_QUANTITY;
 	}
 	
-	private FlipAssistStep determineGEOpenStep()
+	private FlipAssistStep determineGEOpenStep(FocusedFlip flip)
 	{
 		int inputType = getInputType();
 		if (inputType == INPUT_TYPE_GE_SEARCH)
@@ -218,27 +203,17 @@ public class FlipAssistOverlay extends Overlay
 		}
 		if (isNumericInput(inputType))
 		{
-			return determineNumericInputStep();
+			return determineNumericInputStep(flip);
 		}
 		if (isOfferSetupOpen())
 		{
-			return determineOfferSetupStep();
-		}
-		final FocusedFlip flip = focusedFlip;
-		if (flip == null)
-		{
-			return FlipAssistStep.SELECT_ITEM;
+			return determineOfferSetupStep(flip);
 		}
 		return flip.isBuying() ? FlipAssistStep.SELECT_ITEM : FlipAssistStep.SELL_ITEMS;
 	}
 
-	private FlipAssistStep determineOfferSetupStep()
+	private FlipAssistStep determineOfferSetupStep(FocusedFlip flip)
 	{
-		final FocusedFlip flip = focusedFlip;
-		if (flip == null)
-		{
-			return FlipAssistStep.SELECT_ITEM;
-		}
 		return offerSetupStep(getCurrentQuantityFromGE(), flip.getCurrentStepQuantity(),
 			getCurrentPriceFromGE(), flip.getCurrentStepPrice(), flip.isBuying());
 	}
@@ -283,8 +258,9 @@ public class FlipAssistOverlay extends Overlay
 			return null;
 		}
 
+		final FocusedFlip flip = focusedFlip;
 		// If no flip is focused, show hint box only when GE is open (or showAssistantAlways)
-		if (focusedFlip == null)
+		if (flip == null)
 		{
 			if (!isGrandExchangeOpen() && !config.showAssistantAlways())
 			{
@@ -331,25 +307,15 @@ public class FlipAssistOverlay extends Overlay
 		// Update step based on current game state
 		updateStep();
 		
-		// Enable anti-aliasing
-		graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-		graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+		enableAntialiasing(graphics);
 		
 		// Calculate animation phase for pulse effect
-		long elapsed = System.currentTimeMillis() - animationStartTime;
-		double pulsePhase = (elapsed % PULSE_DURATION) / (double) PULSE_DURATION;
-		float pulseAlpha = (float) (0.5 + 0.5 * Math.sin(pulsePhase * 2 * Math.PI));
+		float pulseAlpha = pulseAlpha();
 		
 		int panelHeight = PANEL_HEIGHT;
 		
 		// Draw outer glow (animated)
-		Color glowColor = new Color(
-			COLOR_ACCENT_GLOW.getRed(),
-			COLOR_ACCENT_GLOW.getGreen(),
-			COLOR_ACCENT_GLOW.getBlue(),
-			(int)(COLOR_ACCENT_GLOW.getAlpha() * pulseAlpha)
-		);
-		graphics.setColor(glowColor);
+		graphics.setColor(withAlpha(COLOR_ACCENT_GLOW, (int) (COLOR_ACCENT_GLOW.getAlpha() * pulseAlpha)));
 		graphics.fillRoundRect(-4, -4, PANEL_WIDTH + 8, panelHeight + 8, 16, 16);
 		
 		// Draw background
@@ -364,20 +330,38 @@ public class FlipAssistOverlay extends Overlay
 		int y = PADDING;
 		
 		// Draw header section
-		y = renderHeader(graphics, y);
+		y = renderHeader(graphics, flip, y);
 		
 		// Draw step progress indicator
-		y = renderStepProgress(graphics, y, pulseAlpha);
+		y = renderStepProgress(graphics, flip, y, pulseAlpha);
 		
 		// Draw current action panel
-		y = renderCurrentAction(graphics, y, pulseAlpha);
+		y = renderCurrentAction(graphics, flip, y, pulseAlpha);
 		
 		// Draw flip summary
-		renderFlipSummary(graphics, y);
+		renderFlipSummary(graphics, flip, y);
 		
 		return new Dimension(PANEL_WIDTH, panelHeight);
 	}
 	
+	private static void enableAntialiasing(Graphics2D graphics)
+	{
+		graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+		graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+	}
+
+	private float pulseAlpha()
+	{
+		long elapsed = System.currentTimeMillis() - animationStartTime;
+		double pulsePhase = (elapsed % PULSE_DURATION) / (double) PULSE_DURATION;
+		return (float) (0.5 + 0.5 * Math.sin(pulsePhase * 2 * Math.PI));
+	}
+
+	private static Color withAlpha(Color color, int alpha)
+	{
+		return new Color(color.getRed(), color.getGreen(), color.getBlue(), alpha);
+	}
+
 	/**
 	 * Render a small hint box with a title and message.
 	 * When an item icon is present, shows a two-line layout:
@@ -390,56 +374,32 @@ public class FlipAssistOverlay extends Overlay
 		boolean hasIcon = itemId > 0;
 		int hintIconSize = 20;
 
-		// Enable anti-aliasing
-		graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-		graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+		enableAntialiasing(graphics);
 
 		// Pre-compute wrapped lines for text-only messages to determine panel height
 		graphics.setFont(FontManager.getRunescapeSmallFont());
 		FontMetrics smallMetrics = graphics.getFontMetrics();
 		int textPadding = 10;
 		int maxTextWidth = HINT_PANEL_WIDTH - textPadding * 2;
-		List<String> wrappedLines = null;
 
 		// Activity log: shown in idle assist states (waiting/monitoring) (AC4)
 		List<TradeActivityLog.Entry> activityEntries =
 			isIdleAssistMessage(message) ? tradeActivityLog.snapshot() : java.util.Collections.emptyList();
 		int activityLogHeight = computeActivityLogHeight(activityEntries, smallMetrics);
 
-		int panelHeight;
-		if (hasIcon)
-		{
-			int iconSpace = 20 + 6; // hintIconSize + gap
-			List<String> iconLines = wrapText(message, smallMetrics, maxTextWidth - iconSpace);
-			int lineHeight = smallMetrics.getHeight();
-			int textHeight = lineHeight * iconLines.size();
-			// Title (20px) + gap (12px) + max(icon height, text height) + bottom padding (8px)
-			panelHeight = 20 + 12 + Math.max(20, textHeight) + 8;
-			panelHeight = Math.max(panelHeight, HINT_PANEL_HEIGHT);
-		}
-		else
-		{
-			wrappedLines = wrapText(message, smallMetrics, maxTextWidth);
-			int lineHeight = smallMetrics.getHeight();
-			// Title (20px) + gap (8px) + wrapped lines + bottom padding (8px)
-			panelHeight = 20 + 8 + lineHeight * wrappedLines.size() + 8;
-			panelHeight = Math.max(panelHeight, HINT_PANEL_HEIGHT);
-		}
+		int iconSpace = hasIcon ? hintIconSize + 6 : 0;
+		List<String> lines = wrapText(message, smallMetrics, maxTextWidth - iconSpace);
+		int lineHeight = smallMetrics.getHeight();
+		int textHeight = lineHeight * lines.size();
+		int textTop = hasIcon ? 32 : 28;
+		int panelHeight = Math.max(textTop + Math.max(hasIcon ? hintIconSize : 0, textHeight) + 8, HINT_PANEL_HEIGHT);
 		panelHeight += activityLogHeight;
 
 		// Calculate pulse animation
-		long elapsed = System.currentTimeMillis() - animationStartTime;
-		double pulsePhase = (elapsed % PULSE_DURATION) / (double) PULSE_DURATION;
-		float pulseAlpha = (float) (0.5 + 0.5 * Math.sin(pulsePhase * 2 * Math.PI));
+		float pulseAlpha = pulseAlpha();
 
 		// Draw subtle outer glow (animated)
-		Color glowColor = new Color(
-			COLOR_ACCENT_GLOW.getRed(),
-			COLOR_ACCENT_GLOW.getGreen(),
-			COLOR_ACCENT_GLOW.getBlue(),
-			(int)(COLOR_ACCENT_GLOW.getAlpha() * pulseAlpha * 0.5)
-		);
-		graphics.setColor(glowColor);
+		graphics.setColor(withAlpha(COLOR_ACCENT_GLOW, (int) (COLOR_ACCENT_GLOW.getAlpha() * pulseAlpha * 0.5)));
 		graphics.fillRoundRect(-3, -3, HINT_PANEL_WIDTH + 6, panelHeight + 6, 10, 10);
 
 		// Draw background
@@ -447,13 +407,7 @@ public class FlipAssistOverlay extends Overlay
 		graphics.fillRoundRect(0, 0, HINT_PANEL_WIDTH, panelHeight, 8, 8);
 
 		// Draw accent border (animated)
-		Color borderColor = new Color(
-			COLOR_ACCENT.getRed(),
-			COLOR_ACCENT.getGreen(),
-			COLOR_ACCENT.getBlue(),
-			(int)(150 + 100 * pulseAlpha)
-		);
-		graphics.setColor(borderColor);
+		graphics.setColor(withAlpha(COLOR_ACCENT, (int) (150 + 100 * pulseAlpha)));
 		graphics.setStroke(new BasicStroke(1.5f));
 		graphics.drawRoundRect(0, 0, HINT_PANEL_WIDTH, panelHeight, 8, 8);
 
@@ -464,47 +418,23 @@ public class FlipAssistOverlay extends Overlay
 		int titleWidth = boldMetrics.stringWidth(HINT_TITLE);
 		graphics.drawString(HINT_TITLE, (HINT_PANEL_WIDTH - titleWidth) / 2, 20);
 
+		graphics.setFont(FontManager.getRunescapeSmallFont());
 		if (hasIcon)
 		{
-			// Layout: [icon] + message text (centered together)
-			graphics.setFont(FontManager.getRunescapeSmallFont());
-			graphics.setColor(COLOR_TEXT);
-
 			AsyncBufferedImage itemImage = itemManager.getImage(itemId);
-
-			// Wrap message to fit alongside icon
-			int iconSpace = hintIconSize + 6;
-			List<String> iconLines = wrapText(message, smallMetrics, maxTextWidth - iconSpace);
-
-			int lineHeight = smallMetrics.getHeight();
-			int textBlockHeight = lineHeight * iconLines.size();
-			int iconY = 32 + (textBlockHeight - hintIconSize) / 2;
-			int textStartX = textPadding + iconSpace;
-
 			if (itemImage != null)
 			{
-				graphics.drawImage(itemImage, textPadding, iconY, hintIconSize, hintIconSize, null);
-			}
-
-			int y = 32 + lineHeight;
-			for (String line : iconLines)
-			{
-				drawHintLine(graphics, line, textStartX, y, smallMetrics);
-				y += lineHeight;
+				graphics.drawImage(itemImage, textPadding, textTop + (textHeight - hintIconSize) / 2,
+					hintIconSize, hintIconSize, null);
 			}
 		}
-		else
+
+		int y = textTop + lineHeight;
+		for (String line : lines)
 		{
-			// Wrapped text layout
-			graphics.setFont(FontManager.getRunescapeSmallFont());
-			int lineHeight = smallMetrics.getHeight();
-			int y = 28 + lineHeight;
-			for (String line : wrappedLines)
-			{
-				int lineWidth = smallMetrics.stringWidth(line);
-				drawHintLine(graphics, line, (HINT_PANEL_WIDTH - lineWidth) / 2, y, smallMetrics);
-				y += lineHeight;
-			}
+			int x = hasIcon ? textPadding + iconSpace : (HINT_PANEL_WIDTH - smallMetrics.stringWidth(line)) / 2;
+			drawHintLine(graphics, line, x, y, smallMetrics);
+			y += lineHeight;
 		}
 
 		if (!activityEntries.isEmpty())
@@ -662,13 +592,8 @@ public class FlipAssistOverlay extends Overlay
 		}
 	}
 	
-	private int renderHeader(Graphics2D graphics, int y)
+	private int renderHeader(Graphics2D graphics, FocusedFlip flip, int y)
 	{
-		final FocusedFlip flip = focusedFlip;
-		if (flip == null)
-		{
-			return y;
-		}
 		y += 4;
 
 		AsyncBufferedImage itemImage = itemManager.getImage(flip.getItemId());
@@ -701,10 +626,10 @@ public class FlipAssistOverlay extends Overlay
 		return y + ICON_SIZE + 4;
 	}
 	
-	private int renderStepProgress(Graphics2D graphics, int y, float pulseAlpha)
+	private int renderStepProgress(Graphics2D graphics, FocusedFlip flip, int y, float pulseAlpha)
 	{
 		y += 4;
-		FlipAssistStep[] stepsToShow = getStepsForCurrentPhase();
+		FlipAssistStep[] stepsToShow = getStepsForCurrentPhase(flip);
 		int currentStepIndex = getStepIndex(currentStep, stepsToShow);
 		int stepX = 20;
 		int stepWidth = (PANEL_WIDTH - 40) / (stepsToShow.length - 1);
@@ -722,13 +647,8 @@ public class FlipAssistOverlay extends Overlay
 		return y + 34;
 	}
 	
-	private FlipAssistStep[] getStepsForCurrentPhase()
+	private FlipAssistStep[] getStepsForCurrentPhase(FocusedFlip flip)
 	{
-		final FocusedFlip flip = focusedFlip;
-		if (flip == null)
-		{
-			return new FlipAssistStep[0];
-		}
 		if (flip.isBuying())
 		{
 			return new FlipAssistStep[]{
@@ -779,8 +699,7 @@ public class FlipAssistOverlay extends Overlay
 		}
 		if (index == currentIndex)
 		{
-			return new Color(COLOR_STEP_CURRENT.getRed(), COLOR_STEP_CURRENT.getGreen(),
-				COLOR_STEP_CURRENT.getBlue(), (int)(180 + 75 * pulseAlpha));
+			return withAlpha(COLOR_STEP_CURRENT, (int) (180 + 75 * pulseAlpha));
 		}
 		return COLOR_STEP_PENDING;
 	}
@@ -794,7 +713,7 @@ public class FlipAssistOverlay extends Overlay
 		graphics.drawString(label, stepX - labelWidth / 2, y + STEP_INDICATOR_SIZE + 12);
 	}
 	
-	private int renderCurrentAction(Graphics2D graphics, int y, float pulseAlpha)
+	private int renderCurrentAction(Graphics2D graphics, FocusedFlip flip, int y, float pulseAlpha)
 	{
 		int boxHeight = 42;
 		int boxMargin = 10;
@@ -803,14 +722,12 @@ public class FlipAssistOverlay extends Overlay
 		graphics.setColor(COLOR_ACTION_BOX);
 		graphics.fillRoundRect(boxMargin, y, boxWidth, boxHeight, 6, 6);
 		
-		Color borderColor = new Color(COLOR_ACCENT.getRed(), COLOR_ACCENT.getGreen(),
-			COLOR_ACCENT.getBlue(), (int)(150 + 100 * pulseAlpha));
-		graphics.setColor(borderColor);
+		graphics.setColor(withAlpha(COLOR_ACCENT, (int) (150 + 100 * pulseAlpha)));
 		graphics.setStroke(new BasicStroke(1.5f));
 		graphics.drawRoundRect(boxMargin, y, boxWidth, boxHeight, 6, 6);
 		
 		drawCenteredText(graphics, currentStep.getTitle(), y + 18, FontManager.getRunescapeBoldFont(), COLOR_ACCENT);
-		drawCenteredText(graphics, formatStepDescription(), y + 34, FontManager.getRunescapeSmallFont(), COLOR_TEXT);
+		drawCenteredText(graphics, formatStepDescription(flip), y + 34, FontManager.getRunescapeSmallFont(), COLOR_TEXT);
 		
 		return y + boxHeight + 4;
 	}
@@ -823,13 +740,8 @@ public class FlipAssistOverlay extends Overlay
 		graphics.drawString(text, (PANEL_WIDTH - width) / 2, y);
 	}
 	
-	private void renderFlipSummary(Graphics2D graphics, int y)
+	private void renderFlipSummary(Graphics2D graphics, FocusedFlip flip, int y)
 	{
-		final FocusedFlip flip = focusedFlip;
-		if (flip == null)
-		{
-			return;
-		}
 		graphics.setFont(FontManager.getRunescapeSmallFont());
 		int lineHeight = 12;
 
@@ -842,7 +754,7 @@ public class FlipAssistOverlay extends Overlay
 
 		if (flip.isBuying() && flip.getSellPrice() > 0)
 		{
-			long totalProfit = calculateTotalProfit();
+			long totalProfit = calculateTotalProfit(flip);
 			drawLabelValue(graphics, "Profit:", PRICE_FORMAT.get().format(totalProfit) + " gp",
 				y + lineHeight * 3, totalProfit > 0 ? COLOR_PROFIT : new Color(255, 100, 100));
 		}
@@ -856,26 +768,16 @@ public class FlipAssistOverlay extends Overlay
 		graphics.drawString(value, SECTION_PADDING + 42, y);
 	}
 	
-	private long calculateTotalProfit()
+	private long calculateTotalProfit(FocusedFlip flip)
 	{
-		final FocusedFlip flip = focusedFlip;
-		if (flip == null)
-		{
-			return 0;
-		}
 		long margin = flip.getSellPrice() - flip.getBuyPrice();
 		int geTax = GeTax.taxFor(flip.getItemId(), flip.getSellPrice());
 		return (margin - geTax) * flip.getBuyQuantity();
 	}
 	
-	private String formatStepDescription()
+	private String formatStepDescription(FocusedFlip flip)
 	{
 		String hotkeyName = config.flipAssistHotkey().toString();
-		final FocusedFlip flip = focusedFlip;
-		if (flip == null)
-		{
-			return currentStep.getDescription();
-		}
 
 		switch (currentStep)
 		{
@@ -907,13 +809,8 @@ public class FlipAssistOverlay extends Overlay
 			case SET_PRICE:
 			case SET_SELL_PRICE:
 				return "Price";
-			case CONFIRM_OFFER:
-			case CONFIRM_SELL:
-				return "Confirm";
-			case COMPLETE:
-				return "Done";
 			default:
-				return step.getTitle().substring(0, Math.min(5, step.getTitle().length()));
+				return "Confirm";
 		}
 	}
 	
@@ -931,11 +828,7 @@ public class FlipAssistOverlay extends Overlay
 	
 	private boolean isEquivalentStep(FlipAssistStep a, FlipAssistStep b)
 	{
-		if ((a == FlipAssistStep.SELECT_ITEM || a == FlipAssistStep.SELL_ITEMS) && b == FlipAssistStep.SEARCH_ITEM)
-		{
-			return true;
-		}
-		return a == FlipAssistStep.SET_QUANTITY && b == FlipAssistStep.SET_QUANTITY;
+		return (a == FlipAssistStep.SELECT_ITEM || a == FlipAssistStep.SELL_ITEMS) && b == FlipAssistStep.SEARCH_ITEM;
 	}
 	
 	private boolean isGrandExchangeOpen()

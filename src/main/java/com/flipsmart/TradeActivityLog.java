@@ -57,9 +57,4 @@ public class TradeActivityLog
 	{
 		return entries.isEmpty();
 	}
-
-	public void clear()
-	{
-		entries.clear();
-	}
 }

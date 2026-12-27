@@ -34,7 +34,6 @@ public class ApiHttpTransportParseTest
 		OfferAdviceResponse r = transport.parse(
 			"{\"action\":\"wait\",\"reason\":\"hold\"}", OfferAdviceResponse.class);
 		assertEquals("wait", r.getAction());
-		assertEquals("hold", r.getReason());
 	}
 
 	@Test

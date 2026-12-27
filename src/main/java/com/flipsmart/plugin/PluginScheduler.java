@@ -81,11 +81,7 @@ public class PluginScheduler
 	 */
 	public void startFlipFinderRefreshTimer(int refreshMinutesRaw, BooleanSupplier loggedInCheck, Runnable refreshBody)
 	{
-		if (flipFinderRefreshTimer != null)
-		{
-			flipFinderRefreshTimer.cancel();
-		}
-
+		cancel(flipFinderRefreshTimer);
 		flipFinderRefreshTimer = new Timer("FlipFinderRefreshTimer", true);
 
 		int refreshMinutes = Math.max(1, Math.min(60, refreshMinutesRaw));
@@ -116,15 +112,19 @@ public class PluginScheduler
 		log.debug("Flip Finder auto-refresh started (every {} minutes)", refreshMinutes);
 	}
 
+	private static void cancel(Timer timer)
+	{
+		if (timer != null)
+		{
+			timer.cancel();
+		}
+	}
+
 	public void stopFlipFinderRefreshTimer()
 	{
-		if (flipFinderRefreshTimer != null)
-		{
-			flipFinderRefreshTimer.cancel();
-			flipFinderRefreshTimer = null;
-			nextFlipFinderRefreshAtMillis = 0;
-			log.debug("Flip Finder auto-refresh stopped");
-		}
+		cancel(flipFinderRefreshTimer);
+		flipFinderRefreshTimer = null;
+		nextFlipFinderRefreshAtMillis = 0;
 	}
 
 	/**
@@ -168,11 +168,8 @@ public class PluginScheduler
 
 	public void stopAutoRecommendRefreshTimer()
 	{
-		if (autoRecommendRefreshTimer != null)
-		{
-			autoRecommendRefreshTimer.cancel();
-			autoRecommendRefreshTimer = null;
-		}
+		cancel(autoRecommendRefreshTimer);
+		autoRecommendRefreshTimer = null;
 	}
 
 	/** True when the auto-recommend refresh timer is running. */
@@ -195,11 +192,8 @@ public class PluginScheduler
 
 	public void stopActiveOfferAdvisorTimer()
 	{
-		if (activeOfferAdvisorTimer != null)
-		{
-			activeOfferAdvisorTimer.cancel();
-			activeOfferAdvisorTimer = null;
-		}
+		cancel(activeOfferAdvisorTimer);
+		activeOfferAdvisorTimer = null;
 	}
 
 	/**
@@ -212,22 +206,15 @@ public class PluginScheduler
 	 */
 	public void startActiveFlipsSnapshotTimer(BooleanSupplier loggedInCheck, Runnable body)
 	{
-		if (activeFlipsSnapshotTimer != null)
-		{
-			activeFlipsSnapshotTimer.cancel();
-		}
-
+		cancel(activeFlipsSnapshotTimer);
 		activeFlipsSnapshotTimer = startGatedTimer("ActiveFlipsSnapshotTimer",
 			ACTIVE_FLIPS_SNAPSHOT_INTERVAL_MS, loggedInCheck, body);
 	}
 
 	public void stopActiveFlipsSnapshotTimer()
 	{
-		if (activeFlipsSnapshotTimer != null)
-		{
-			activeFlipsSnapshotTimer.cancel();
-			activeFlipsSnapshotTimer = null;
-		}
+		cancel(activeFlipsSnapshotTimer);
+		activeFlipsSnapshotTimer = null;
 	}
 
 	/**
