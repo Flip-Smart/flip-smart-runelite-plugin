@@ -387,8 +387,7 @@ public final class Dtos
 			return subscription != null && "premium".equals(subscription.getTier());
 		}
 
-		@Getter
-	@Setter
+		@Data
 		public static class Subscription
 		{
 			private String tier;

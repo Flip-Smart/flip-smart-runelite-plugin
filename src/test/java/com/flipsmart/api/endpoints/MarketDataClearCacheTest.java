@@ -67,7 +67,7 @@ public class MarketDataClearCacheTest
 	@Test
 	public void apiClientClearCacheAlsoDropsMarketData() throws Exception
 	{
-		FlipSmartApiClient apiClient = new FlipSmartApiClient(mock(FlipSmartConfig.class), ApiHttpTransport.snakeCase(new Gson()), new OkHttpClient());
+		FlipSmartApiClient apiClient = new FlipSmartApiClient(mock(FlipSmartConfig.class), new Gson(), new OkHttpClient());
 		Field f = FlipSmartApiClient.class.getDeclaredField("marketData");
 		f.setAccessible(true);
 		MarketDataEndpoints market = (MarketDataEndpoints) f.get(apiClient);
