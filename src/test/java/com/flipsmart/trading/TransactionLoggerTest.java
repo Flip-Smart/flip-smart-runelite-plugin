@@ -37,6 +37,7 @@ public class TransactionLoggerTest
 
     private FlipSmartApiClient apiClient;
     private TransactionLogger logger;
+    private RoundTripLedger ledger;
 
     @Before
     public void setUp()
@@ -46,7 +47,7 @@ public class TransactionLoggerTest
             .thenReturn(CompletableFuture.completedFuture(null));
         PlayerSession session = mock(PlayerSession.class);
         when(session.getRecommendedPrice(anyInt())).thenReturn(null);
-        RoundTripLedger ledger = new RoundTripLedger();
+        ledger = new RoundTripLedger();
         logger = new TransactionLogger(apiClient, session, () -> Optional.of(RSN), ledger);
     }
 
@@ -87,6 +88,23 @@ public class TransactionLoggerTest
         assertEquals("buy and sell of the one lot both forwarded", 2, sent.size());
         assertEquals("buy and sell share the round trip id",
             sent.get(0).roundTripId, sent.get(1).roundTripId);
+    }
+
+    @Test
+    public void fillsOfADismissedListingStayOutOfTheNextRoundTrip()
+    {
+        deliverFill(completed(1L, 0, true, 100, 10, 1_000L), 100, 1_000L);
+        ledger.forget(RSN, ITEM);
+        deliverFill(completed(2L, 1, true, 250, 10, 2_000L), 250, 2_500L);
+        deliverFill(completed(3L, 0, false, 100, 11, 1_500L).withDismissed(true), 100, 1_100L);
+        assertEquals(250, ledger.heldQuantity(RSN, ITEM));
+        deliverFill(completed(4L, 2, false, 250, 11, 3_000L), 250, 2_750L);
+
+        List<TransactionRequest> sent = sentRequests(4);
+        assertEquals("the old listing keeps the id of the buy it came from",
+            sent.get(0).roundTripId, sent.get(2).roundTripId);
+        assertEquals(sent.get(1).roundTripId, sent.get(3).roundTripId);
+        assertEquals(0, ledger.heldQuantity(RSN, ITEM));
     }
 
     @Test

@@ -41,6 +41,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import javax.inject.Inject;
@@ -461,13 +462,18 @@ public class FlipSmartPlugin extends Plugin
 	 * Flips tab and the sell prompts are built from local records, so closing the flip on the
 	 * server alone leaves both in place. Buying the item again tracks it as usual.
 	 */
-	void forgetFlip(int itemId)
+	void forgetFlip(int itemId, String rsn)
 	{
 		clientThread.invokeLater(() ->
 		{
+			if (!Objects.equals(rsn, getCurrentRsnSafe().orElse(null)))
+			{
+				return;
+			}
+			v9Store().remove(itemId);
 			offerStore.dismiss(itemId);
 			session.removeCollectedItem(itemId);
-			roundTripLedger.forget(getCurrentRsnSafe().orElse(null), itemId);
+			roundTripLedger.forget(rsn, itemId);
 			manualAdjustmentTracker.onFlipDismissed(itemId);
 			autoRecommendService.onFlipDismissed(itemId);
 			offlineSyncService.persistOfferState();

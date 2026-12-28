@@ -2088,7 +2088,7 @@ public class AutoRecommendService
 	 */
 	private void handleSellAdjustmentResponse(SellAdjustmentState state, OfferRecord offer, FlipAdjustmentResponse response)
 	{
-		if (response == null)
+		if (response == null || offerStore.isDismissed(offer.getItemId()))
 		{
 			return;
 		}

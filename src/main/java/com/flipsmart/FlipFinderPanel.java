@@ -4414,7 +4414,7 @@ public class FlipFinderPanel extends PluginPanel
 				{
 					if (Boolean.TRUE.equals(success))
 					{
-						plugin.forgetFlip(flip.getItemId());
+						plugin.forgetFlip(flip.getItemId(), rsn);
 						JOptionPane.showMessageDialog(
 							this,
 							String.format("%s has been removed from active flips.", flip.getItemName()),

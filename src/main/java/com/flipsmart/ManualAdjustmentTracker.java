@@ -235,7 +235,7 @@ public class ManualAdjustmentTracker
 			}
 			// Filled mid-request: this verdict is stale.
 			OfferRecord current = offerStore.bySlot(state.geSlot);
-			if (current == null || current.getFilledQuantity() != filledAtRequest)
+			if (current == null || current.getFilledQuantity() != filledAtRequest || current.isDismissedSell())
 			{
 				return;
 			}
@@ -337,7 +337,8 @@ public class ManualAdjustmentTracker
 	/** The player dismissed the item from Active Flips: drop every prompt to sell it. */
 	public void onFlipDismissed(int itemId)
 	{
-		clearListPrompt(itemId);
+		shownPrompts.remove(itemId);
+		onPromptCleared.accept(itemId);
 		onClearInventoryItem.accept(itemId);
 		trackedOffers.forEach((slot, state) ->
 		{

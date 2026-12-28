@@ -335,8 +335,10 @@ public class GrandExchangeTracker
 			ctx.quantitySold, cancelledOffer.getTotalQuantity());
 		session.addCollectedItem(ctx.itemId, ctx.quantitySold);
 
+		// Nothing bought since the player dismissed it: syncing would reopen the flip on the server.
+		boolean dismissed = cancelledOffer.isDismissed() && ctx.quantitySold <= cancelledOffer.getFilledQuantity();
 		String rsn = getRsn().orElse(null);
-		if (rsn != null)
+		if (rsn != null && !dismissed)
 		{
 			long pricePerItem = ctx.spent / ctx.quantitySold;
 			log.debug("Syncing cancelled order quantity to backend: {} x{} (was {})",

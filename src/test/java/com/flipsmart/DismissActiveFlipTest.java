@@ -7,6 +7,8 @@ import com.flipsmart.recommend.ActionStep;
 import com.flipsmart.recommend.CollectOrigin;
 import com.flipsmart.trading.OfferStore;
 import com.flipsmart.trading.RoundTripLedger;
+import com.flipsmart.v9.V9FlipState;
+import com.flipsmart.v9.V9FlipStateStore;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 
@@ -110,7 +112,7 @@ public class DismissActiveFlipTest
 		buyAndCollect(0, 2);
 		assertEquals(1, cards());
 
-		plugin.forgetFlip(ROPE);
+		plugin.forgetFlip(ROPE, RSN);
 
 		assertEquals(0, cards());
 		assertFalse(session.getCollectedItemIds().contains(ROPE));
@@ -123,7 +125,7 @@ public class DismissActiveFlipTest
 	public void heldStockIsNotPickedUpAgainAfterADismissal()
 	{
 		buyAndCollect(0, 2);
-		plugin.forgetFlip(ROPE);
+		plugin.forgetFlip(ROPE, RSN);
 
 		session.addCollectedItem(ROPE, 2);
 		session.addCollectedItem(ROPE, 2, CollectOrigin.COMPLETED_BUY, 1L);
@@ -133,10 +135,34 @@ public class DismissActiveFlipTest
 	}
 
 	@Test
+	public void dismissingEndsTheScheduledRelistChecks() throws Exception
+	{
+		V9FlipStateStore ladders = new V9FlipStateStore(new Gson());
+		V9FlipState state = new V9FlipState();
+		state.setItemId(ROPE);
+		ladders.put(state);
+		inject("v9FlipStateStore", ladders);
+
+		plugin.forgetFlip(ROPE, RSN);
+
+		assertEquals(null, ladders.get(ROPE));
+	}
+
+	@Test
+	public void aDismissalIsNotAppliedToAnotherAccount()
+	{
+		buyAndCollect(0, 2);
+
+		plugin.forgetFlip(ROPE, "OtherAlt");
+
+		assertEquals(1, cards());
+	}
+
+	@Test
 	public void dismissalSurvivesASaveAndRestore()
 	{
 		buyAndCollect(0, 2);
-		plugin.forgetFlip(ROPE);
+		plugin.forgetFlip(ROPE, RSN);
 
 		Gson gson = new Gson();
 		List<OfferRecord> restored = gson.fromJson(gson.toJson(store.export()),
@@ -152,7 +178,7 @@ public class DismissActiveFlipTest
 	{
 		signal(0, GrandExchangeOfferState.BUYING, 0, 2);
 		signal(0, GrandExchangeOfferState.BOUGHT, 2, 2);
-		plugin.forgetFlip(ROPE);
+		plugin.forgetFlip(ROPE, RSN);
 
 		signal(0, GrandExchangeOfferState.EMPTY, 2, 2);
 
@@ -163,7 +189,7 @@ public class DismissActiveFlipTest
 	public void placingANewBuyDoesNotBringTheOldStockBackUntilItFills() throws Exception
 	{
 		buyAndCollect(0, 2);
-		plugin.forgetFlip(ROPE);
+		plugin.forgetFlip(ROPE, RSN);
 
 		signal(1, GrandExchangeOfferState.BUYING, 0, 250);
 		assertEquals(0, cards());
@@ -182,7 +208,7 @@ public class DismissActiveFlipTest
 	{
 		signal(0, GrandExchangeOfferState.BUYING, 0, 10);
 		signal(0, GrandExchangeOfferState.BUYING, 2, 10);
-		plugin.forgetFlip(ROPE);
+		plugin.forgetFlip(ROPE, RSN);
 		assertEquals(0, cards());
 
 		signal(0, GrandExchangeOfferState.BUYING, 5, 10);
@@ -198,7 +224,7 @@ public class DismissActiveFlipTest
 		signal(1, GrandExchangeOfferState.SELLING, 0, 2);
 		assertEquals(1, cards());
 
-		plugin.forgetFlip(ROPE);
+		plugin.forgetFlip(ROPE, RSN);
 		assertEquals(0, cards());
 
 		signal(1, GrandExchangeOfferState.CANCELLED_SELL, 0, 2);
@@ -211,7 +237,7 @@ public class DismissActiveFlipTest
 	public void dismissingClosesTheRoundTripSoTheNextFlipStartsItsOwn()
 	{
 		int first = ledger.recordFill(RSN, ROPE, true, 2);
-		plugin.forgetFlip(ROPE);
+		plugin.forgetFlip(ROPE, RSN);
 
 		assertEquals(0, ledger.heldQuantity(RSN, ROPE));
 		assertEquals(first + 1, (int) ledger.recordFill(RSN, ROPE, true, 250));
@@ -243,7 +269,7 @@ public class DismissActiveFlipTest
 		service.resolveAndApply(-1);
 		assertEquals(ActionStep.LIST, service.getLastAppliedDecision().getStep());
 
-		plugin.forgetFlip(ROPE);
+		plugin.forgetFlip(ROPE, RSN);
 		service.onFlipDismissed(ROPE);
 
 		assertEquals(ActionStep.PLACE_BUY, service.getLastAppliedDecision().getStep());
@@ -252,7 +278,7 @@ public class DismissActiveFlipTest
 		signal(1, GrandExchangeOfferState.SELLING, 0, 2);
 		service.addToStaleQueue(store.bySlot(1));
 		assertEquals(1, service.staleOfferCount());
-		plugin.forgetFlip(ROPE);
+		plugin.forgetFlip(ROPE, RSN);
 		service.onFlipDismissed(ROPE);
 		service.addToStaleQueue(store.bySlot(1));
 		assertEquals("a dismissed listing is never offered for a reprice", 0, service.staleOfferCount());
