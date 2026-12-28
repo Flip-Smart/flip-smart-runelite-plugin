@@ -389,21 +389,35 @@ public class GrandExchangeTrackerCharacterizationTest
 	}
 
 	@Test
-	public void aRebuyFilledWhileAwayIsTrackedAgainWhenItsSlotIsEmpty()
+	public void aDismissedListingDoesNotTouchTheFlipBoughtSince()
 	{
-		buyAndCollectThenDismiss();
+		int[] v9Events = {0};
+		tracker.setOnV9SellFill((itemId, qty, price, complete) -> v9Events[0]++);
+		tracker.setOnV9SellCancelled(itemId -> v9Events[0]++);
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.SELLING, ITEM_A, NAME_A, 10, 100, 0, 0));
+		store.dismiss(ITEM_A);
+		session.addCollectedItem(ITEM_A, 250);
 
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.SELLING, ITEM_A, NAME_A, 10, 100, 4, 400));
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.CANCELLED_SELL, ITEM_A, NAME_A, 10, 100, 4, 400));
+
+		verify(activeFlipTracker, never()).markItemSold(anyInt());
+		assertEquals(0, v9Events[0]);
+		assertEquals(250, session.getCollectedQuantity(ITEM_A));
+	}
+
+	@Test
+	public void anEmptiedBuySlotIsCheckedForUnseenFills()
+	{
 		tracker.handleOfferChanged(ctx(1, GrandExchangeOfferState.BUYING, ITEM_A, NAME_A, 8, 100, 0, 0));
-		when(activeFlipTracker.getInventoryCountForItem(anyInt())).thenReturn(8);
+		OfferRecord order = store.bySlot(1);
 		tracker.handleOfferChanged(ctx(1, GrandExchangeOfferState.EMPTY, ITEM_A, NAME_A, 8, 100, 0, 0));
 
-		assertFalse(store.isDismissed(ITEM_A));
-		assertEquals(8, session.getCollectedQuantity(ITEM_A));
+		verify(activeFlipTracker).recordUnseenBuy(order);
 	}
 
 	private void buyAndCollectThenDismiss()
 	{
-		session.setDismissedCheck(store::isDismissed);
 		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.BUYING, ITEM_A, NAME_A, 10, 100, 0, 0));
 		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.BOUGHT, ITEM_A, NAME_A, 10, 100, 10, 1000));
 		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.EMPTY, ITEM_A, NAME_A, 10, 100, 0, 0));

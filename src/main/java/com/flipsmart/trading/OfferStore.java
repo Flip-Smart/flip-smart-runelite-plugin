@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.IntPredicate;
 
 import javax.inject.Singleton;
 
@@ -31,6 +32,13 @@ public final class OfferStore
     private long nextOfferId = 1;
     private final List<Consumer<OfferEvent>> listeners = new ArrayList<>();
     private final FillWatermarks fillWatermarks = new FillWatermarks();
+    private volatile IntPredicate dismissedCheck = itemId -> false;
+
+    /** Tells whether an item's position is dismissed, so a sell listed from it is marked too. */
+    public void setDismissedCheck(IntPredicate dismissedCheck)
+    {
+        this.dismissedCheck = dismissedCheck;
+    }
 
     /** The high-water fill marks backing every reported delta. Persisted alongside the records. */
     public FillWatermarks watermarks()
@@ -69,6 +77,7 @@ public final class OfferStore
         OfferTransition t;
         OfferEvent event;
         List<Consumer<OfferEvent>> snapshot;
+        boolean dismissedItem = !signal.isBuy() && dismissedCheck.test(signal.itemId);
         synchronized (this)
         {
             Long currentId = slotToOfferId.get(signal.slot);
@@ -114,7 +123,7 @@ public final class OfferStore
                 return t;
             }
 
-            if (effectiveCurrent == null && !signal.isBuy() && isDismissed(signal.itemId))
+            if (effectiveCurrent == null && dismissedItem)
             {
                 t = OfferTransition.of(t.kind, t.record.withDismissed(true), t.newlyFilledQuantity);
             }
@@ -244,7 +253,7 @@ public final class OfferStore
     /**
      * A sell offer for {@code itemId} is currently live (occupies a GE slot).
      * Terminal records (collected / cancelled-empty) are ignored so a finished
-     * lifecycle never reports as an active slot.
+     * lifecycle never reports as an active slot, and so are sells the player dismissed.
      */
     public synchronized boolean hasActiveSellOfferForItem(int itemId)
     {
@@ -264,7 +273,7 @@ public final class OfferStore
 
     private boolean hasLiveOffer(int itemId, boolean buy)
     {
-        return liveOffers().stream().anyMatch(r -> r.getItemId() == itemId && r.isBuy() == buy);
+        return liveOffers().stream().anyMatch(r -> r.getItemId() == itemId && r.isBuy() == buy && !r.isDismissedSell());
     }
 
     /**
@@ -279,7 +288,7 @@ public final class OfferStore
             int sum = 0;
             for (OfferRecord r : byOfferId.values())
             {
-                if (r.getItemId() == itemId && !r.isBuy() && !r.getState().isTerminal())
+                if (r.getItemId() == itemId && !r.isBuy() && !r.isDismissed() && !r.getState().isTerminal())
                 {
                     sum += r.getFilledQuantity();
                 }
@@ -297,48 +306,11 @@ public final class OfferStore
         byOfferId.replaceAll((id, r) -> r.getItemId() == itemId ? r.withDismissed(true) : r);
     }
 
-    /** The player dismissed their position in {@code itemId} and has bought none since. */
-    public synchronized boolean isDismissed(int itemId)
+    /** Close a record whose slot turned out to be empty without its ending being seen. */
+    public synchronized void closeUnseen(long offerId, long now)
     {
-        List<OfferRecord> records = forItem(itemId);
-        return records.stream().anyMatch(OfferRecord::isDismissed)
-            && records.stream().noneMatch(r -> r.isBuy() && r.getFilledQuantity() > 0 && !r.isDismissed());
-    }
-
-    /** Track {@code itemId} again: stock turned up that a buy made while offline accounts for. */
-    public synchronized void undismiss(int itemId)
-    {
-        byOfferId.replaceAll((id, r) -> r.getItemId() == itemId ? r.withDismissed(false) : r);
-    }
-
-    /** Units of {@code itemId} the player kept when dismissing it. */
-    public synchronized int keptQuantity(int itemId)
-    {
-        return forItem(itemId).stream().mapToInt(OfferRecord::getKeptQuantity).max().orElse(0);
-    }
-
-    /**
-     * Update the kept units of every dismissed item from the inventory. Until the item is ordered
-     * again all of its stock is kept; after that, stock may be new, so the kept units only shrink.
-     */
-    public synchronized void observeInventory(Map<Integer, Integer> counts)
-    {
-        Map<Integer, Integer> kept = new HashMap<>();
-        for (OfferRecord r : byOfferId.values())
-        {
-            if (r.isDismissed() || r.getKeptQuantity() > 0)
-            {
-                kept.merge(r.getItemId(), r.getKeptQuantity(), Math::max);
-            }
-        }
-        kept.replaceAll((itemId, quantity) ->
-        {
-            int held = counts.getOrDefault(itemId, 0);
-            boolean orderedSince = forItem(itemId).stream().anyMatch(r ->
-                r.isBuy() && !r.isDismissed() && r.getState() != OfferState.CANCELLED_EMPTY);
-            return orderedSince ? Math.min(quantity, held) : held;
-        });
-        byOfferId.replaceAll((id, r) -> r.withKeptQuantity(kept.getOrDefault(r.getItemId(), 0)));
+        byOfferId.computeIfPresent(offerId, (id, r) -> r.withState(OfferState.COLLECTED, now));
+        slotToOfferId.values().remove(offerId);
     }
 
     /**

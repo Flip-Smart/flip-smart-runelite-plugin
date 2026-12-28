@@ -289,7 +289,8 @@ public class ManualAdjustmentTracker
 		{
 			notifyPrompt(response.getMessage(), state.itemId);
 		}
-		if (response.getRecommendedPrice() != null)
+		OfferRecord buy = offerStore.bySlot(state.geSlot);
+		if (response.getRecommendedPrice() != null && (buy == null || !buy.isDismissed()))
 		{
 			// Overnight exit that already bought items: surface the sell price to list at.
 			onHighlightSlot.accept(state.geSlot, response.getRecommendedPrice());

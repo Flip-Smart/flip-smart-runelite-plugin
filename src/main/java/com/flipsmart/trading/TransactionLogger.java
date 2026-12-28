@@ -111,11 +111,11 @@ public final class TransactionLogger
         }
     }
 
-    /** A sell dismissed while listed belongs to the cycle that dismissal closed, not the current one. */
+    /** A dismissed sell belongs to the cycle that dismissal closed, not the current one. */
     private Integer roundTripIdFor(String rsn, OfferRecord r)
     {
-        Integer current = roundTripLedger.peekRoundTripId(rsn, r.getItemId());
-        return current != null && r.isDismissedSell() ? Integer.valueOf(Math.max(1, current - 1)) : current;
+        int dismissed = r.isDismissedSell() ? roundTripLedger.dismissedCycle(rsn, r.getItemId()) : 0;
+        return dismissed > 0 ? Integer.valueOf(dismissed) : roundTripLedger.peekRoundTripId(rsn, r.getItemId());
     }
 
     private void recordPlacement(OfferRecord r, int slotGeneration)

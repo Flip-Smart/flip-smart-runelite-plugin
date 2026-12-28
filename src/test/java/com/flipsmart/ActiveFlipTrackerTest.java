@@ -3,6 +3,7 @@ package com.flipsmart;
 import com.flipsmart.api.dto.Dtos.ActiveFlipsResponse;
 import com.flipsmart.domain.flip.ActiveFlip;
 import com.flipsmart.trading.OfferStore;
+import com.flipsmart.trading.RoundTripLedger;
 import net.runelite.api.Client;
 import net.runelite.api.GrandExchangeOffer;
 import net.runelite.api.Item;
@@ -50,7 +51,7 @@ public class ActiveFlipTrackerTest
 		// Inventory empty (no container) so getInventoryCountForItem returns 0.
 		when(client.getItemContainer(anyInt())).thenReturn(null);
 
-		tracker = new ActiveFlipTracker(session, apiClient, client, clientThread, itemManager, offerStore);
+		tracker = new ActiveFlipTracker(session, apiClient, client, clientThread, itemManager, offerStore, new RoundTripLedger());
 	}
 
 	@Test

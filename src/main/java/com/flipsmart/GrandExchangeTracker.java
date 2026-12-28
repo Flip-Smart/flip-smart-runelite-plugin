@@ -231,7 +231,7 @@ public class GrandExchangeTracker
 
 		// A cancelled sell is the player's manual-adjustment signal (OSRS requires
 		// cancel-to-relist): re-anchor any V9 ladder that owns this item.
-		if (ctx.state == GrandExchangeOfferState.CANCELLED_SELL)
+		if (ctx.state == GrandExchangeOfferState.CANCELLED_SELL && !previousOffer.isDismissed())
 		{
 			onV9SellCancelled.accept(ctx.itemId);
 		}
@@ -248,7 +248,7 @@ public class GrandExchangeTracker
 
 		int totalQuantity = previousOffer.getTotalQuantity() > 0
 			? previousOffer.getTotalQuantity() : ctx.totalQuantity;
-		if (!ctx.isBuy)
+		if (!ctx.isBuy && !previousOffer.isDismissed())
 		{
 			reAddUnsoldItemsOnSellCancel(ctx, totalQuantity - ctx.quantitySold);
 		}
@@ -371,6 +371,7 @@ public class GrandExchangeTracker
 			return;
 		}
 
+		activeFlipTracker.recordUnseenBuy(collectedOffer);
 		offerStore.apply(emptySignal(slot, collectedOffer), System.currentTimeMillis());
 
 		if (collectedOffer.isBuy() && collectedOffer.getFilledQuantity() > 0)
@@ -489,7 +490,6 @@ public class GrandExchangeTracker
 		{
 			log.debug("Buy order for {} went empty but found {} items in inventory - may have filled offline",
 				collectedOffer.getItemName(), inventoryCount);
-			offerStore.undismiss(collectedOffer.getItemId());
 			session.addCollectedItem(collectedOffer.getItemId(), inventoryCount);
 		}
 	}
@@ -560,7 +560,7 @@ public class GrandExchangeTracker
 		if (newQuantity > 0)
 		{
 			applyFillSideEffects(ctx, newQuantity);
-			if (!ctx.isBuy)
+			if (!ctx.isBuy && !isDismissedSell(ctx.slot))
 			{
 				onV9SellFill.onSellFill(ctx.itemId, newQuantity, ctx.price,
 					ctx.state == GrandExchangeOfferState.SOLD);
@@ -634,6 +634,12 @@ public class GrandExchangeTracker
 		}
 	}
 
+	private boolean isDismissedSell(int slot)
+	{
+		OfferRecord offer = offerStore.bySlot(slot);
+		return offer != null && offer.isDismissedSell();
+	}
+
 	private void applyFillSideEffects(OfferContext ctx, int newQuantity)
 	{
 		// Recording is owned by TransactionLogger, which subscribes to the OfferStore and
@@ -650,7 +656,7 @@ public class GrandExchangeTracker
 
 		tradeActivityLog.addEntry(ctx.itemId, ctx.itemName, ctx.isBuy, newQuantity);
 
-		if (!ctx.isBuy)
+		if (!ctx.isBuy && !isDismissedSell(ctx.slot))
 		{
 			activeFlipTracker.markItemSold(ctx.itemId);
 		}

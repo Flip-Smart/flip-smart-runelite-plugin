@@ -2088,7 +2088,8 @@ public class AutoRecommendService
 	 */
 	private void handleSellAdjustmentResponse(SellAdjustmentState state, OfferRecord offer, FlipAdjustmentResponse response)
 	{
-		if (response == null || offerStore.isDismissed(offer.getItemId()))
+		if (response == null || offerStore.forItem(offer.getItemId()).stream()
+			.anyMatch(r -> r.getOfferId() == offer.getOfferId() && r.isDismissedSell()))
 		{
 			return;
 		}
@@ -2170,7 +2171,7 @@ public class AutoRecommendService
 	{
 		for (OfferRecord offer : offerStore.liveOffers())
 		{
-			if (offer.getItemId() == itemId && !offer.isBuy())
+			if (offer.getItemId() == itemId && !offer.isBuy() && !offer.isDismissed())
 			{
 				return offer;
 			}

@@ -442,10 +442,6 @@ public class FlipSmartPlugin extends Plugin
 	 */
 	public AwaitingSaleLots.BuyBasis buyBasisForItem(int itemId, int quantity)
 	{
-		if (offerStore.isDismissed(itemId))
-		{
-			return null;
-		}
 		List<OfferRecord> buys = new ArrayList<>();
 		for (OfferRecord r : offerStore.forItem(itemId))
 		{
@@ -455,6 +451,11 @@ public class FlipSmartPlugin extends Plugin
 			}
 		}
 		return AwaitingSaleLots.resolveBuyBasis(buys, getCycleBasisForItem(itemId, quantity));
+	}
+
+	boolean isDismissed(int itemId)
+	{
+		return roundTripLedger.isDismissed(getCurrentRsnSafe().orElse(null), itemId);
 	}
 
 	/**
@@ -471,8 +472,8 @@ public class FlipSmartPlugin extends Plugin
 				return;
 			}
 			v9Store().remove(itemId);
+			v9Store().persist(configManager, v9StateKey());
 			offerStore.dismiss(itemId);
-			updateCashStack();
 			session.removeCollectedItem(itemId);
 			roundTripLedger.forget(rsn, itemId);
 			manualAdjustmentTracker.onFlipDismissed(itemId);
@@ -697,7 +698,7 @@ public class FlipSmartPlugin extends Plugin
 	 */
 	public int getInventoryCountSnapshot(int itemId)
 	{
-		return inventoryFlipItemCounts.getOrDefault(itemId, 0);
+		return activeFlipTracker.trackedCount(itemId, inventoryFlipItemCounts.getOrDefault(itemId, 0));
 	}
 
 	public String getItemName(int itemId)
@@ -913,7 +914,8 @@ public class FlipSmartPlugin extends Plugin
 			System::currentTimeMillis,
 			() -> { if (flipFinderPanel != null) flipFinderPanel.refresh(); },
 			() -> { if (flipFinderPanel != null) flipFinderPanel.refreshActiveFlips(); });
-		session.setDismissedCheck(offerStore::isDismissed);
+		session.setDismissedCheck(this::isDismissed);
+		offerStore.setDismissedCheck(this::isDismissed);
 		serviceWiring.wireServiceCallbacks(this, offlineSyncService, activeFlipTracker, refreshCoalescer);
 		autoRecommendService = serviceWiring.initializeAutoRecommendService(this, config, flipAssistOverlay, geSlotOverlay, offerStore, notifier, clientUI);
 		activeOfferAdvisorService = serviceWiring.initializeActiveOfferAdvisor(this);
@@ -1931,8 +1933,6 @@ public class FlipSmartPlugin extends Plugin
 				currentInventoryCounts.merge(canonicalId, item.getQuantity(), Integer::sum);
 			}
 		}
-		offerStore.observeInventory(currentInventoryCounts);
-		currentInventoryCounts.replaceAll((itemId, count) -> Math.max(0, count - offerStore.keptQuantity(itemId)));
 		Map<Integer, Integer> previousInventoryCounts = inventoryFlipItemCounts;
 		inventoryFlipItemIds = Collections.unmodifiableSet(currentInventoryIds);
 		inventoryFlipItemCounts = Collections.unmodifiableMap(currentInventoryCounts);
@@ -2398,7 +2398,7 @@ public class FlipSmartPlugin extends Plugin
 			return;
 		}
 		int filledQty = quantitySold;
-		if (filledQty <= 0)
+		if (filledQty <= 0 || isDismissed(itemId))
 		{
 			return;
 		}
@@ -2479,16 +2479,17 @@ public class FlipSmartPlugin extends Plugin
 		log.info("[V9] first-listing item={} buy={} origTarget={} -> scenario={} strategy={} listing={} bMid={}",
 			itemId, v9Store().get(itemId) != null ? v9Store().get(itemId).getBuyPrice() : -1, originalTarget,
 			resp.getScenario(), resp.getListingStrategy(), listing, resp.getScenarioBMid());
-		publishSellPrice(itemId, listing);
 		V9FlipState state = v9Store().get(itemId);
-		if (state != null)
+		if (state == null)
 		{
-			state.setScenario(resp.getScenario());
-			state.setScenarioBMid(resp.getScenarioBMid());
-			state.setOriginalTarget(originalTarget);
-			state.setListingTimestampMs(System.currentTimeMillis());
-			v9Store().put(state);
+			return;
 		}
+		publishSellPrice(itemId, listing);
+		state.setScenario(resp.getScenario());
+		state.setScenarioBMid(resp.getScenarioBMid());
+		state.setOriginalTarget(originalTarget);
+		state.setListingTimestampMs(System.currentTimeMillis());
+		v9Store().put(state);
 		notifyV9FirstListing(itemId, listing);
 	}
 
@@ -2528,7 +2529,7 @@ public class FlipSmartPlugin extends Plugin
 	{
 		for (OfferRecord o : offerStore.liveOffers())
 		{
-			if (o.getItemId() == itemId && !o.isBuy() && o.getState() != OfferState.FILLED)
+			if (o.getItemId() == itemId && !o.isBuy() && !o.isDismissed() && o.getState() != OfferState.FILLED)
 			{
 				return o;
 			}

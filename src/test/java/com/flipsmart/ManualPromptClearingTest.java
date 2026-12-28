@@ -215,6 +215,30 @@ public class ManualPromptClearingTest
 	}
 
 	@Test
+	public void aDismissedOpenBuyIsNeverSuggestedForSale()
+	{
+		event(0, GrandExchangeOfferState.BUYING, ITEM_A, NAME_A, 10, 4, 2, 8);
+		store.dismiss(ITEM_A);
+		manual.onFlipDismissed(ITEM_A);
+		int[] sellPrompts = {0};
+		manual.setOnSellPriceAdjusted((id, price) -> sellPrompts[0]++);
+		manual.setOnHighlightInventoryItem(id -> sellPrompts[0]++);
+		FlipAdjustmentResponse exit = mock(FlipAdjustmentResponse.class);
+		when(exit.needsActionOn(org.mockito.ArgumentMatchers.anyLong())).thenReturn(true);
+		when(exit.isCancelAndSell()).thenReturn(true);
+		when(exit.getRecommendedPrice()).thenReturn(4L);
+		when(api.getFlipAdjustmentAsync(any())).thenReturn(CompletableFuture.completedFuture(exit));
+		store.correctActivityAt(store.bySlot(0).getOfferId(), 1L);
+		manual.clearTimer(0);
+		manual.ensureTimersForLiveOffers();
+
+		manual.checkTimers();
+
+		org.mockito.Mockito.verify(api).getFlipAdjustmentAsync(any());
+		assertEquals(0, sellPrompts[0]);
+	}
+
+	@Test
 	public void cancellingABuyAfterDismissingItDoesNotReopenTheFlipOnTheServer()
 	{
 		event(0, GrandExchangeOfferState.BUYING, ITEM_A, NAME_A, 10, 4, 0, 0);
