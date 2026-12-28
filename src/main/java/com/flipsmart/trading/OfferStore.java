@@ -114,6 +114,11 @@ public final class OfferStore
                 return t;
             }
 
+            if (effectiveCurrent == null && !signal.isBuy() && isDismissed(signal.itemId))
+            {
+                t = OfferTransition.of(t.kind, t.record.withDismissed(true), t.newlyFilledQuantity);
+            }
+
             if (effectiveCurrent == null)
             {
                 nextOfferId = Math.max(nextOfferId, t.record.getOfferId() + 1);
@@ -298,6 +303,42 @@ public final class OfferStore
         List<OfferRecord> records = forItem(itemId);
         return records.stream().anyMatch(OfferRecord::isDismissed)
             && records.stream().noneMatch(r -> r.isBuy() && r.getFilledQuantity() > 0 && !r.isDismissed());
+    }
+
+    /** Track {@code itemId} again: stock turned up that a buy made while offline accounts for. */
+    public synchronized void undismiss(int itemId)
+    {
+        byOfferId.replaceAll((id, r) -> r.getItemId() == itemId ? r.withDismissed(false) : r);
+    }
+
+    /** Units of {@code itemId} the player kept when dismissing it. */
+    public synchronized int keptQuantity(int itemId)
+    {
+        return forItem(itemId).stream().mapToInt(OfferRecord::getKeptQuantity).max().orElse(0);
+    }
+
+    /**
+     * Update the kept units of every dismissed item from the inventory. Until the item is ordered
+     * again all of its stock is kept; after that, stock may be new, so the kept units only shrink.
+     */
+    public synchronized void observeInventory(Map<Integer, Integer> counts)
+    {
+        Map<Integer, Integer> kept = new HashMap<>();
+        for (OfferRecord r : byOfferId.values())
+        {
+            if (r.isDismissed() || r.getKeptQuantity() > 0)
+            {
+                kept.merge(r.getItemId(), r.getKeptQuantity(), Math::max);
+            }
+        }
+        kept.replaceAll((itemId, quantity) ->
+        {
+            int held = counts.getOrDefault(itemId, 0);
+            boolean orderedSince = forItem(itemId).stream().anyMatch(r ->
+                r.isBuy() && !r.isDismissed() && r.getState() != OfferState.CANCELLED_EMPTY);
+            return orderedSince ? Math.min(quantity, held) : held;
+        });
+        byOfferId.replaceAll((id, r) -> r.withKeptQuantity(kept.getOrDefault(r.getItemId(), 0)));
     }
 
     /**

@@ -458,7 +458,7 @@ public class GrandExchangeTracker
 		int net = 0;
 		for (OfferRecord r : offerStore.forItem(itemId))
 		{
-			if (r != null && r.getState().isTerminal())
+			if (r != null && r.getState().isTerminal() && !r.isDismissed())
 			{
 				net += r.isBuy() ? r.getFilledQuantity() : -r.getFilledQuantity();
 			}
@@ -489,6 +489,7 @@ public class GrandExchangeTracker
 		{
 			log.debug("Buy order for {} went empty but found {} items in inventory - may have filled offline",
 				collectedOffer.getItemName(), inventoryCount);
+			offerStore.undismiss(collectedOffer.getItemId());
 			session.addCollectedItem(collectedOffer.getItemId(), inventoryCount);
 		}
 	}

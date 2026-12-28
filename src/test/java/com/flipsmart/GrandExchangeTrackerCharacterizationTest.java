@@ -374,6 +374,43 @@ public class GrandExchangeTrackerCharacterizationTest
 			15, session.getCollectedQuantity(ITEM_A));
 	}
 
+	/** The tracker's inventory count already leaves out kept units, so the records must too. */
+	@Test
+	public void dismissedFillsAreNotCountedIntoALaterCollect()
+	{
+		buyAndCollectThenDismiss();
+
+		tracker.handleOfferChanged(ctx(1, GrandExchangeOfferState.BUYING, ITEM_A, NAME_A, 8, 100, 0, 0));
+		tracker.handleOfferChanged(ctx(1, GrandExchangeOfferState.BOUGHT, ITEM_A, NAME_A, 8, 100, 8, 800));
+		when(activeFlipTracker.getInventoryCountForItem(anyInt())).thenReturn(8);
+		tracker.handleOfferChanged(ctx(1, GrandExchangeOfferState.EMPTY, ITEM_A, NAME_A, 8, 100, 0, 0));
+
+		assertEquals(8, session.getCollectedQuantity(ITEM_A));
+	}
+
+	@Test
+	public void aRebuyFilledWhileAwayIsTrackedAgainWhenItsSlotIsEmpty()
+	{
+		buyAndCollectThenDismiss();
+
+		tracker.handleOfferChanged(ctx(1, GrandExchangeOfferState.BUYING, ITEM_A, NAME_A, 8, 100, 0, 0));
+		when(activeFlipTracker.getInventoryCountForItem(anyInt())).thenReturn(8);
+		tracker.handleOfferChanged(ctx(1, GrandExchangeOfferState.EMPTY, ITEM_A, NAME_A, 8, 100, 0, 0));
+
+		assertFalse(store.isDismissed(ITEM_A));
+		assertEquals(8, session.getCollectedQuantity(ITEM_A));
+	}
+
+	private void buyAndCollectThenDismiss()
+	{
+		session.setDismissedCheck(store::isDismissed);
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.BUYING, ITEM_A, NAME_A, 10, 100, 0, 0));
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.BOUGHT, ITEM_A, NAME_A, 10, 100, 10, 1000));
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.EMPTY, ITEM_A, NAME_A, 10, 100, 0, 0));
+		store.dismiss(ITEM_A);
+		session.removeCollectedItem(ITEM_A);
+	}
+
 	// ==================================================================
 	// Regression (#1223) — a flip's stock that has already been SOLD away
 	// must not be carried into a later same-item collect. Flip A buys 10,

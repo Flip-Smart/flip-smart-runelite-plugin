@@ -18,7 +18,10 @@ import java.util.List;
 
 import net.runelite.api.Client;
 import net.runelite.api.GrandExchangeOfferState;
+import net.runelite.api.Item;
+import net.runelite.api.ItemContainer;
 import net.runelite.client.callback.ClientThread;
+import net.runelite.client.game.ItemManager;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -27,6 +30,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -47,6 +51,10 @@ public class DismissActiveFlipTest
 	private final OfflineSyncService offlineSync = mock(OfflineSyncService.class);
 	private final ManualAdjustmentTracker manual = mock(ManualAdjustmentTracker.class);
 	private final AutoRecommendService auto = mock(AutoRecommendService.class);
+	private final Client client = mock(Client.class);
+	private final ItemManager itemManager = mock(ItemManager.class);
+	private final ItemContainer inventory = mock(ItemContainer.class);
+	private ActiveFlipTracker tracker;
 	private FlipSmartPlugin plugin;
 
 	@Before
@@ -69,7 +77,11 @@ public class DismissActiveFlipTest
 		inject("manualAdjustmentTracker", manual);
 		inject("autoRecommendService", auto);
 		inject("clientThread", clientThread);
-		inject("client", mock(Client.class));
+		inject("client", client);
+		inject("itemManager", itemManager);
+		when(itemManager.canonicalize(anyInt())).thenAnswer(inv -> inv.getArgument(0));
+		when(client.getItemContainer(anyInt())).thenReturn(inventory);
+		tracker = new ActiveFlipTracker(session, null, client, clientThread, itemManager, store);
 		inject("activeFlipsSnapshotPushService", mock(ActiveFlipsSnapshotPushService.class));
 		hold(2);
 	}
@@ -81,10 +93,18 @@ public class DismissActiveFlipTest
 		declared.set(plugin, value);
 	}
 
-	private void hold(int quantity) throws Exception
+	private void hold(int quantity)
 	{
-		inject("inventoryFlipItemIds", Collections.singleton(ROPE));
-		inject("inventoryFlipItemCounts", Collections.singletonMap(ROPE, quantity));
+		when(inventory.getItems()).thenReturn(new Item[]{ new Item(ROPE, quantity) });
+		plugin.updateCashStack();
+	}
+
+	private void restart()
+	{
+		Gson gson = new Gson();
+		List<OfferRecord> restored = gson.fromJson(gson.toJson(store.export()),
+			new TypeToken<List<OfferRecord>>() { }.getType());
+		store.importRecords(restored);
 	}
 
 	private void signal(int slot, GrandExchangeOfferState state, int filled, int total)
@@ -164,10 +184,7 @@ public class DismissActiveFlipTest
 		buyAndCollect(0, 2);
 		plugin.forgetFlip(ROPE, RSN);
 
-		Gson gson = new Gson();
-		List<OfferRecord> restored = gson.fromJson(gson.toJson(store.export()),
-			new TypeToken<List<OfferRecord>>() { }.getType());
-		store.importRecords(restored);
+		restart();
 
 		assertTrue(store.isDismissed(ROPE));
 		assertEquals(0, cards());
@@ -204,6 +221,62 @@ public class DismissActiveFlipTest
 	}
 
 	@Test
+	public void unitsKeptAfterADismissalStayOutOfTheNextFlip()
+	{
+		buyAndCollect(0, 2);
+		plugin.forgetFlip(ROPE, RSN);
+		restart();
+
+		signal(1, GrandExchangeOfferState.BUYING, 0, 250);
+		signal(1, GrandExchangeOfferState.BUYING, 1, 250);
+		assertEquals("the first fill is still in the Exchange", 0, cards());
+
+		signal(1, GrandExchangeOfferState.BOUGHT, 250, 250);
+		signal(1, GrandExchangeOfferState.EMPTY, 250, 250);
+		hold(252);
+		assertEquals(250, plugin.getProjectedActiveFlips(null).get(0).getTotalQuantity());
+		assertEquals(250, tracker.getInventoryCountForItem(ROPE));
+
+		hold(2);
+		assertEquals("the flip is sold, the kept units remain", 0, cards());
+	}
+
+	@Test
+	public void keptUnitsFollowTheInventoryUntilTheItemIsOrderedAgain()
+	{
+		buyAndCollect(0, 2);
+		plugin.forgetFlip(ROPE, RSN);
+
+		hold(5);
+		assertEquals(5, store.keptQuantity(ROPE));
+		hold(3);
+		assertEquals(3, store.keptQuantity(ROPE));
+
+		signal(1, GrandExchangeOfferState.BUYING, 0, 10);
+		hold(1);
+		assertEquals("used up", 1, store.keptQuantity(ROPE));
+		hold(11);
+		assertEquals("new stock is not kept stock", 1, store.keptQuantity(ROPE));
+	}
+
+	@Test
+	public void listingADismissedItemKeepsItDismissed()
+	{
+		buyAndCollect(0, 2);
+		plugin.forgetFlip(ROPE, RSN);
+
+		signal(1, GrandExchangeOfferState.SELLING, 0, 2);
+		assertEquals(0, cards());
+		assertTrue(store.bySlot(1).isDismissedSell());
+
+		signal(2, GrandExchangeOfferState.BUYING, 0, 10);
+		signal(2, GrandExchangeOfferState.BOUGHT, 10, 10);
+		signal(3, GrandExchangeOfferState.SELLING, 0, 10);
+		assertFalse("a sell of the new flip is tracked", store.bySlot(3).isDismissed());
+		assertEquals(1, cards());
+	}
+
+	@Test
 	public void anOpenBuyIsTrackedAgainWhenItBuysMore() throws Exception
 	{
 		signal(0, GrandExchangeOfferState.BUYING, 0, 10);
@@ -215,6 +288,7 @@ public class DismissActiveFlipTest
 		hold(5);
 
 		assertEquals(1, cards());
+		assertEquals("the 2 kept units stay out", 3, plugin.getProjectedActiveFlips(null).get(0).getTotalQuantity());
 	}
 
 	@Test
@@ -275,6 +349,7 @@ public class DismissActiveFlipTest
 		assertEquals(ActionStep.PLACE_BUY, service.getLastAppliedDecision().getStep());
 		assertEquals(21, service.getLastAppliedDecision().getItemId());
 
+		buyAndCollect(0, 2);
 		signal(1, GrandExchangeOfferState.SELLING, 0, 2);
 		service.addToStaleQueue(store.bySlot(1));
 		assertEquals(1, service.staleOfferCount());

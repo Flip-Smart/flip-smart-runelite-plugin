@@ -70,7 +70,7 @@ public class ActiveFlipTracker
 	}
 
 	/**
-	 * Get the count of a specific item in the player's inventory.
+	 * Get the count of a specific item in the player's inventory, without units kept from a dismissed flip.
 	 * Uses canonicalize to match noted/placeholder variants of the same item.
 	 */
 	public int getInventoryCountForItem(int itemId)
@@ -92,6 +92,7 @@ public class ActiveFlipTracker
 				}
 			}
 		}
+		counts.replaceAll((itemId, count) -> Math.max(0, count - offerStore.keptQuantity(itemId)));
 		return counts;
 	}
 

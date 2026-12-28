@@ -472,6 +472,7 @@ public class FlipSmartPlugin extends Plugin
 			}
 			v9Store().remove(itemId);
 			offerStore.dismiss(itemId);
+			updateCashStack();
 			session.removeCollectedItem(itemId);
 			roundTripLedger.forget(rsn, itemId);
 			manualAdjustmentTracker.onFlipDismissed(itemId);
@@ -1930,6 +1931,8 @@ public class FlipSmartPlugin extends Plugin
 				currentInventoryCounts.merge(canonicalId, item.getQuantity(), Integer::sum);
 			}
 		}
+		offerStore.observeInventory(currentInventoryCounts);
+		currentInventoryCounts.replaceAll((itemId, count) -> Math.max(0, count - offerStore.keptQuantity(itemId)));
 		Map<Integer, Integer> previousInventoryCounts = inventoryFlipItemCounts;
 		inventoryFlipItemIds = Collections.unmodifiableSet(currentInventoryIds);
 		inventoryFlipItemCounts = Collections.unmodifiableMap(currentInventoryCounts);

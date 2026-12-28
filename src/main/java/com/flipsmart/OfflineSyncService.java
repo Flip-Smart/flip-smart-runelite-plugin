@@ -600,7 +600,8 @@ public class OfflineSyncService
 			{
 				continue;
 			}
-			boolean backsOpenPosition = rsn != null && roundTripLedger.heldQuantity(rsn, r.getItemId()) > 0;
+			boolean backsOpenPosition = rsn != null && roundTripLedger.heldQuantity(rsn, r.getItemId()) > 0
+				|| r.getKeptQuantity() > 0;
 			if (backsOpenPosition)
 			{
 				heldPosition.add(r);
@@ -761,6 +762,11 @@ public class OfflineSyncService
 			if (!record.isBuy() || record.getFilledQuantity() > 0)
 			{
 				geHistoryService.registerOfflineFill(record.getItemId());
+			}
+			else if (offerStore.isDismissed(record.getItemId()) && inventoryCountOrZero(record.getItemId()) > 0)
+			{
+				offerStore.undismiss(record.getItemId());
+				session.addCollectedItem(record.getItemId(), inventoryCountOrZero(record.getItemId()));
 			}
 			// Any part of an offline-collected sell the ledger missed left held too high and the cycle
 			// open, blending already-sold buys into the basis. terminaliseOffered guards once.
