@@ -77,6 +77,9 @@ public final class RoundTripLedger
          */
         public transient String lastClosingFingerprint;
 
+        /** The cycle the player last dismissed, or 0. Units held outside {@code heldQuantity} are theirs to keep. */
+        public int dismissedCycle;
+
         public Entry()
         {
         }
@@ -292,6 +295,10 @@ public final class RoundTripLedger
             byRsn.getOrDefault(rsn, Collections.emptyMap()).forEach((itemId, e) ->
             {
                 long have = owned.getOrDefault(itemId, 0L);
+                if (have == 0)
+                {
+                    e.dismissedCycle = 0; // nothing kept is left
+                }
                 if (e.heldQuantity > have)
                 {
                     e.heldQuantity = (int) have;
@@ -302,6 +309,37 @@ public final class RoundTripLedger
                 }
             });
         }
+    }
+
+    /** The player dismissed the position: close its cycle so the next buy starts a new one. */
+    public void forget(String rsn, int itemId)
+    {
+        synchronized (lock)
+        {
+            if (rsn != null && !rsn.isEmpty())
+            {
+                Entry e = entryFor(rsn, itemId);
+                e.heldQuantity = 0;
+                e.dismissedCycle = e.cycleId;
+                closeCycle(e);
+            }
+        }
+    }
+
+    /** The cycle of {@code itemId} the player last dismissed, or 0 if they never have. */
+    public int dismissedCycle(String rsn, int itemId)
+    {
+        synchronized (lock)
+        {
+            Entry e = byRsn.getOrDefault(rsn, Collections.emptyMap()).get(itemId);
+            return e == null ? 0 : e.dismissedCycle;
+        }
+    }
+
+    /** The player dismissed their position in {@code itemId} and holds none bought since. */
+    public boolean isDismissed(String rsn, int itemId)
+    {
+        return dismissedCycle(rsn, itemId) > 0 && heldQuantity(rsn, itemId) == 0;
     }
 
     private static int slotKey(int slot, boolean isBuy)
@@ -442,6 +480,7 @@ public final class RoundTripLedger
                 // position without it falls back to averaging across already-closed flips.
                 clone.boughtQuantity = source.boughtQuantity;
                 clone.boughtSpent = source.boughtSpent;
+                clone.dismissedCycle = source.dismissedCycle;
                 // Lots are replaced, never mutated in place, so a shallow copy is a safe snapshot.
                 clone.recentLots = source.recentLots == null ? null : new ArrayList<>(source.recentLots);
                 if (source.absorbedBySlotDir != null)

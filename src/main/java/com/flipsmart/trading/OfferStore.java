@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.IntPredicate;
 
 import javax.inject.Singleton;
 
@@ -31,6 +32,13 @@ public final class OfferStore
     private long nextOfferId = 1;
     private final List<Consumer<OfferEvent>> listeners = new ArrayList<>();
     private final FillWatermarks fillWatermarks = new FillWatermarks();
+    private volatile IntPredicate dismissedCheck = itemId -> false;
+
+    /** Tells whether an item's position is dismissed, so a sell listed from it is marked too. */
+    public void setDismissedCheck(IntPredicate dismissedCheck)
+    {
+        this.dismissedCheck = dismissedCheck;
+    }
 
     /** The high-water fill marks backing every reported delta. Persisted alongside the records. */
     public FillWatermarks watermarks()
@@ -69,6 +77,7 @@ public final class OfferStore
         OfferTransition t;
         OfferEvent event;
         List<Consumer<OfferEvent>> snapshot;
+        boolean dismissedItem = !signal.isBuy() && dismissedCheck.test(signal.itemId);
         synchronized (this)
         {
             Long currentId = slotToOfferId.get(signal.slot);
@@ -112,6 +121,11 @@ public final class OfferStore
             if (t.kind == OfferTransition.Kind.REJECTED || t.kind == OfferTransition.Kind.NONE || t.record == null)
             {
                 return t;
+            }
+
+            if (effectiveCurrent == null && dismissedItem)
+            {
+                t = OfferTransition.of(t.kind, t.record.withDismissed(true), t.newlyFilledQuantity);
             }
 
             if (effectiveCurrent == null)
@@ -239,7 +253,7 @@ public final class OfferStore
     /**
      * A sell offer for {@code itemId} is currently live (occupies a GE slot).
      * Terminal records (collected / cancelled-empty) are ignored so a finished
-     * lifecycle never reports as an active slot.
+     * lifecycle never reports as an active slot, and so are sells the player dismissed.
      */
     public synchronized boolean hasActiveSellOfferForItem(int itemId)
     {
@@ -259,7 +273,7 @@ public final class OfferStore
 
     private boolean hasLiveOffer(int itemId, boolean buy)
     {
-        return liveOffers().stream().anyMatch(r -> r.getItemId() == itemId && r.isBuy() == buy);
+        return liveOffers().stream().anyMatch(r -> r.getItemId() == itemId && r.isBuy() == buy && !r.isDismissedSell());
     }
 
     /**
@@ -274,13 +288,23 @@ public final class OfferStore
             int sum = 0;
             for (OfferRecord r : byOfferId.values())
             {
-                if (r.getItemId() == itemId && !r.isBuy() && !r.getState().isTerminal())
+                if (r.getItemId() == itemId && !r.isBuy() && !r.isDismissed() && !r.getState().isTerminal())
                 {
                     sum += r.getFilledQuantity();
                 }
             }
             return sum;
         }
+    }
+
+    /**
+     * Forget the position held in {@code itemId}: mark the records behind it so nothing derives a
+     * flip from them again. An order still open is marked too; its next buy fill lifts the mark.
+     */
+    public synchronized void dismiss(int itemId)
+    {
+        byOfferId.replaceAll((id, r) -> r.getItemId() == itemId
+            ? r.withDismissed(true).withDismissedQuantity(r.getFilledQuantity()) : r);
     }
 
     /**

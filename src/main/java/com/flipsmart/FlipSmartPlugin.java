@@ -41,6 +41,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import javax.inject.Inject;
@@ -452,6 +453,41 @@ public class FlipSmartPlugin extends Plugin
 		return AwaitingSaleLots.resolveBuyBasis(buys, getCycleBasisForItem(itemId, quantity));
 	}
 
+	boolean isDismissed(int itemId)
+	{
+		return roundTripLedger.isDismissed(getCurrentRsnSafe().orElse(null), itemId);
+	}
+
+	/**
+	 * Stop tracking the player's position in {@code itemId} after they dismissed it. The Active
+	 * Flips tab and the sell prompts are built from local records, so closing the flip on the
+	 * server alone leaves both in place. Buying the item again tracks it as usual.
+	 */
+	void forgetFlip(int itemId, String rsn)
+	{
+		clientThread.invokeLater(() ->
+		{
+			if (!Objects.equals(rsn, getCurrentRsnSafe().orElse(null)))
+			{
+				return;
+			}
+			v9Store().remove(itemId);
+			v9Store().persist(configManager, v9StateKey());
+			offerStore.dismiss(itemId);
+			session.removeCollectedItem(itemId);
+			session.removeRecommendedPrice(itemId);
+			roundTripLedger.forget(rsn, itemId);
+			manualAdjustmentTracker.onFlipDismissed(itemId);
+			autoRecommendService.onFlipDismissed(itemId);
+			offlineSyncService.persistOfferState();
+			pushActiveFlipsSnapshot();
+			if (flipFinderPanel != null)
+			{
+				flipFinderPanel.onFlipDismissed(itemId);
+			}
+		});
+	}
+
 	/**
 	 * Store-derived projection of the Active Flips tab: live sell offers plus awaiting-sale
 	 * inventory lots, both sourced from the offer store so the panel has no maintained cache
@@ -470,7 +506,7 @@ public class FlipSmartPlugin extends Plugin
 		Set<Integer> liveSellItemIds = new HashSet<>();
 		for (OfferRecord r : offerStore.liveOffers())
 		{
-			if (!r.isBuy() && r.getSlot() != null)
+			if (!r.isBuy() && r.getSlot() != null && !r.isDismissed())
 			{
 				liveSellOffers.add(r);
 				liveSellItemIds.add(r.getItemId());
@@ -663,7 +699,7 @@ public class FlipSmartPlugin extends Plugin
 	 */
 	public int getInventoryCountSnapshot(int itemId)
 	{
-		return inventoryFlipItemCounts.getOrDefault(itemId, 0);
+		return activeFlipTracker.trackedCount(itemId, inventoryFlipItemCounts.getOrDefault(itemId, 0));
 	}
 
 	public String getItemName(int itemId)
@@ -879,6 +915,8 @@ public class FlipSmartPlugin extends Plugin
 			System::currentTimeMillis,
 			() -> { if (flipFinderPanel != null) flipFinderPanel.refresh(); },
 			() -> { if (flipFinderPanel != null) flipFinderPanel.refreshActiveFlips(); });
+		session.setDismissedCheck(this::isDismissed);
+		offerStore.setDismissedCheck(this::isDismissed);
 		serviceWiring.wireServiceCallbacks(this, offlineSyncService, activeFlipTracker, refreshCoalescer);
 		autoRecommendService = serviceWiring.initializeAutoRecommendService(this, config, flipAssistOverlay, geSlotOverlay, offerStore, notifier, clientUI);
 		activeOfferAdvisorService = serviceWiring.initializeActiveOfferAdvisor(this);
@@ -926,7 +964,7 @@ public class FlipSmartPlugin extends Plugin
 		geSlotOverlay.clearAllAdjustmentHighlights();
 		for (OfferRecord offer : offerStore.liveOffers())
 		{
-			if (offer.getItemId() == itemId && offer.getSlot() != null)
+			if (offer.getItemId() == itemId && offer.getSlot() != null && !offer.isDismissedSell())
 			{
 				geSlotOverlay.setAdjustmentHighlight(offer.getSlot());
 				return;
@@ -2361,7 +2399,7 @@ public class FlipSmartPlugin extends Plugin
 			return;
 		}
 		int filledQty = quantitySold;
-		if (filledQty <= 0)
+		if (filledQty <= 0 || isDismissed(itemId))
 		{
 			return;
 		}
@@ -2442,16 +2480,17 @@ public class FlipSmartPlugin extends Plugin
 		log.info("[V9] first-listing item={} buy={} origTarget={} -> scenario={} strategy={} listing={} bMid={}",
 			itemId, v9Store().get(itemId) != null ? v9Store().get(itemId).getBuyPrice() : -1, originalTarget,
 			resp.getScenario(), resp.getListingStrategy(), listing, resp.getScenarioBMid());
-		publishSellPrice(itemId, listing);
 		V9FlipState state = v9Store().get(itemId);
-		if (state != null)
+		if (state == null)
 		{
-			state.setScenario(resp.getScenario());
-			state.setScenarioBMid(resp.getScenarioBMid());
-			state.setOriginalTarget(originalTarget);
-			state.setListingTimestampMs(System.currentTimeMillis());
-			v9Store().put(state);
+			return;
 		}
+		publishSellPrice(itemId, listing);
+		state.setScenario(resp.getScenario());
+		state.setScenarioBMid(resp.getScenarioBMid());
+		state.setOriginalTarget(originalTarget);
+		state.setListingTimestampMs(System.currentTimeMillis());
+		v9Store().put(state);
 		notifyV9FirstListing(itemId, listing);
 	}
 
@@ -2491,7 +2530,7 @@ public class FlipSmartPlugin extends Plugin
 	{
 		for (OfferRecord o : offerStore.liveOffers())
 		{
-			if (o.getItemId() == itemId && !o.isBuy() && o.getState() != OfferState.FILLED)
+			if (o.getItemId() == itemId && !o.isBuy() && !o.isDismissed() && o.getState() != OfferState.FILLED)
 			{
 				return o;
 			}
@@ -2834,7 +2873,7 @@ public class FlipSmartPlugin extends Plugin
 		int itemId = resp.getItemIdHint();
 		for (OfferRecord offer : offerStore.liveOffers())
 		{
-			if (offer.getItemId() == itemId)
+			if (offer.getItemId() == itemId && !offer.isDismissedSell())
 			{
 				if (resp.getNewPrice() != null)
 				{

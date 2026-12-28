@@ -231,7 +231,7 @@ public class GrandExchangeTracker
 
 		// A cancelled sell is the player's manual-adjustment signal (OSRS requires
 		// cancel-to-relist): re-anchor any V9 ladder that owns this item.
-		if (ctx.state == GrandExchangeOfferState.CANCELLED_SELL)
+		if (ctx.state == GrandExchangeOfferState.CANCELLED_SELL && !previousOffer.isDismissed())
 		{
 			onV9SellCancelled.accept(ctx.itemId);
 		}
@@ -248,7 +248,7 @@ public class GrandExchangeTracker
 
 		int totalQuantity = previousOffer.getTotalQuantity() > 0
 			? previousOffer.getTotalQuantity() : ctx.totalQuantity;
-		if (!ctx.isBuy)
+		if (!ctx.isBuy && !previousOffer.isDismissed())
 		{
 			reAddUnsoldItemsOnSellCancel(ctx, totalQuantity - ctx.quantitySold);
 		}
@@ -291,7 +291,11 @@ public class GrandExchangeTracker
 		}
 
 		// Notify auto-recommend AFTER the store cancellation is applied
-		if (isAutoRecommendActive())
+		if (isAutoRecommendActive() && previousOffer.isDismissedSell())
+		{
+			autoRecommendService.onDismissedSellEnded();
+		}
+		else if (isAutoRecommendActive())
 		{
 			autoRecommendService.onOfferCancelled(ctx.itemId, ctx.itemName, ctx.isBuy, ctx.quantitySold, totalQuantity);
 		}
@@ -333,10 +337,12 @@ public class GrandExchangeTracker
 	{
 		log.debug("Cancelled buy order had {} items filled (ordered {}) - syncing actual quantity and tracking until sold",
 			ctx.quantitySold, cancelledOffer.getTotalQuantity());
-		session.addCollectedItem(ctx.itemId, ctx.quantitySold);
+		// Syncing units the player dismissed would reopen their flip on the server.
+		int quantity = ctx.quantitySold - cancelledOffer.getDismissedQuantity();
+		session.addCollectedItem(ctx.itemId, quantity);
 
 		String rsn = getRsn().orElse(null);
-		if (rsn != null)
+		if (rsn != null && quantity > 0)
 		{
 			long pricePerItem = ctx.spent / ctx.quantitySold;
 			log.debug("Syncing cancelled order quantity to backend: {} x{} (was {})",
@@ -344,8 +350,8 @@ public class GrandExchangeTracker
 			apiClient.syncActiveFlipAsync(
 				ctx.itemId,
 				ctx.itemName,
-				ctx.quantitySold,
-				ctx.quantitySold,
+				quantity,
+				quantity,
 				pricePerItem,
 				rsn
 			);
@@ -456,9 +462,9 @@ public class GrandExchangeTracker
 		int net = 0;
 		for (OfferRecord r : offerStore.forItem(itemId))
 		{
-			if (r != null && r.getState().isTerminal())
+			if (r != null && r.getState().isTerminal() && !r.isDismissedSell())
 			{
-				net += r.isBuy() ? r.getFilledQuantity() : -r.getFilledQuantity();
+				net += r.isBuy() ? r.getTrackedQuantity() : -r.getFilledQuantity();
 			}
 		}
 		return Math.max(0, net);
@@ -493,7 +499,11 @@ public class GrandExchangeTracker
 
 	private void notifyAutoRecommendCollection(OfferRecord collectedOffer)
 	{
-		if (isAutoRecommendActive())
+		if (isAutoRecommendActive() && collectedOffer.isDismissedSell())
+		{
+			autoRecommendService.onDismissedSellEnded();
+		}
+		else if (isAutoRecommendActive())
 		{
 			// Use the session's collected quantity (which accounts for offline fills)
 			// rather than the record's stale filled quantity
@@ -557,7 +567,7 @@ public class GrandExchangeTracker
 		if (newQuantity > 0)
 		{
 			applyFillSideEffects(ctx, newQuantity);
-			if (!ctx.isBuy)
+			if (!ctx.isBuy && !isDismissedSell(ctx.slot))
 			{
 				onV9SellFill.onSellFill(ctx.itemId, newQuantity, ctx.price,
 					ctx.state == GrandExchangeOfferState.SOLD);
@@ -574,7 +584,7 @@ public class GrandExchangeTracker
 				{
 					autoRecommendService.resetAdjustmentTimer(ctx.itemId);
 				}
-				else
+				else if (!isDismissedSell(ctx.slot))
 				{
 					autoRecommendService.resetSellAdjustmentTimer(ctx.itemId);
 				}
@@ -631,6 +641,12 @@ public class GrandExchangeTracker
 		}
 	}
 
+	private boolean isDismissedSell(int slot)
+	{
+		OfferRecord offer = offerStore.bySlot(slot);
+		return offer != null && offer.isDismissedSell();
+	}
+
 	private void applyFillSideEffects(OfferContext ctx, int newQuantity)
 	{
 		// Recording is owned by TransactionLogger, which subscribes to the OfferStore and
@@ -647,7 +663,7 @@ public class GrandExchangeTracker
 
 		tradeActivityLog.addEntry(ctx.itemId, ctx.itemName, ctx.isBuy, newQuantity);
 
-		if (!ctx.isBuy)
+		if (!ctx.isBuy && !isDismissedSell(ctx.slot))
 		{
 			activeFlipTracker.markItemSold(ctx.itemId);
 		}
@@ -663,7 +679,11 @@ public class GrandExchangeTracker
 			{
 				autoRecommendService.onBuyOrderCompleted(ctx.itemId, ctx.itemName);
 			}
-			if (ctx.state == GrandExchangeOfferState.SOLD && !ctx.isBuy)
+			if (ctx.state == GrandExchangeOfferState.SOLD && isDismissedSell(ctx.slot))
+			{
+				autoRecommendService.onDismissedSellEnded();
+			}
+			else if (ctx.state == GrandExchangeOfferState.SOLD && !ctx.isBuy)
 			{
 				autoRecommendService.onSellOrderCompleted(ctx.itemId);
 			}

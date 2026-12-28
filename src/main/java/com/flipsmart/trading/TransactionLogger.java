@@ -111,13 +111,20 @@ public final class TransactionLogger
         }
     }
 
+    /** A dismissed sell belongs to the cycle that dismissal closed, not the current one. */
+    private Integer roundTripIdFor(String rsn, OfferRecord r)
+    {
+        int dismissed = r.isDismissedSell() ? roundTripLedger.dismissedCycle(rsn, r.getItemId()) : 0;
+        return dismissed > 0 ? Integer.valueOf(dismissed) : roundTripLedger.peekRoundTripId(rsn, r.getItemId());
+    }
+
     private void recordPlacement(OfferRecord r, int slotGeneration)
     {
         String rsn = rsnSupplier.get().orElse(null);
         String key = idempotencyKey(rsn, r, Type.PLACE);
         // Zero-fill placement: peek the current cycle rather than recordFill, since no
         // quantity actually moved and peeking must never trip a zero-crossing.
-        Integer roundTripId = roundTripLedger.peekRoundTripId(rsn, r.getItemId());
+        Integer roundTripId = roundTripIdFor(rsn, r);
         if (alreadySent(key, normalizedDedupKey(rsn, roundTripId, r, Type.PLACE, slotGeneration)))
         {
             return;
@@ -131,7 +138,7 @@ public final class TransactionLogger
         String key = idempotencyKey(rsn, r, Type.FILL);
         // Peek (non-mutating) the round trip this fill belongs to for the dedup key
         // BEFORE the guard, so a suppressed duplicate never advances the ledger.
-        Integer roundTripId = roundTripLedger.peekRoundTripId(rsn, r.getItemId());
+        Integer roundTripId = roundTripIdFor(rsn, r);
         if (alreadySent(key, normalizedDedupKey(rsn, roundTripId, r, Type.FILL, slotGeneration)))
         {
             return;
@@ -145,7 +152,9 @@ public final class TransactionLogger
         OfferState state = r.getState();
         boolean offerComplete = state != OfferState.NEW
             && state != OfferState.PARTIAL_FILL;
-        RoundTripLedger.FillResult fill = roundTripLedger.recordFillGuarded(
+        RoundTripLedger.FillResult fill = r.isDismissedSell()
+            ? new RoundTripLedger.FillResult(roundTripId, false, newlyFilled)
+            : roundTripLedger.recordFillGuarded(
             rsn, r.getItemId(), r.getSlot(), r.isBuy(), newlyFilled, r.getFilledQuantity(), offerComplete);
         if (fill.duplicateSuppressed)
         {
@@ -248,7 +257,7 @@ public final class TransactionLogger
         String rsn = rsnSupplier.get().orElse(null);
         int qty = r.getFilledQuantity();
         long pricePerItem = Math.round((double) r.getSpent() / qty);
-        Integer roundTripId = roundTripLedger.peekRoundTripId(rsn, r.getItemId());
+        Integer roundTripId = roundTripIdFor(rsn, r);
         apiClient.recordTransactionAsync(
             baseBuilder(r, qty, pricePerItem, rsn, idempotencyKey(rsn, r, Type.FILL))
                 .roundTripId(roundTripId).build());

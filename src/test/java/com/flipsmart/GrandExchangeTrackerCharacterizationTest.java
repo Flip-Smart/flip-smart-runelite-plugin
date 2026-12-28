@@ -374,6 +374,85 @@ public class GrandExchangeTrackerCharacterizationTest
 			15, session.getCollectedQuantity(ITEM_A));
 	}
 
+	/** The tracker's inventory count already leaves out kept units, so the records must too. */
+	@Test
+	public void dismissedFillsAreNotCountedIntoALaterCollect()
+	{
+		buyAndCollectThenDismiss();
+
+		tracker.handleOfferChanged(ctx(1, GrandExchangeOfferState.BUYING, ITEM_A, NAME_A, 8, 100, 0, 0));
+		tracker.handleOfferChanged(ctx(1, GrandExchangeOfferState.BOUGHT, ITEM_A, NAME_A, 8, 100, 8, 800));
+		when(activeFlipTracker.getInventoryCountForItem(anyInt())).thenReturn(8);
+		tracker.handleOfferChanged(ctx(1, GrandExchangeOfferState.EMPTY, ITEM_A, NAME_A, 8, 100, 0, 0));
+
+		assertEquals(8, session.getCollectedQuantity(ITEM_A));
+	}
+
+	@Test
+	public void aDismissedListingDoesNotTouchTheFlipBoughtSince()
+	{
+		int[] v9Events = {0};
+		tracker.setOnV9SellFill((itemId, qty, price, complete) -> v9Events[0]++);
+		tracker.setOnV9SellCancelled(itemId -> v9Events[0]++);
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.SELLING, ITEM_A, NAME_A, 10, 100, 0, 0));
+		store.dismiss(ITEM_A);
+		session.addCollectedItem(ITEM_A, 250);
+
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.SELLING, ITEM_A, NAME_A, 10, 100, 4, 400));
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.CANCELLED_SELL, ITEM_A, NAME_A, 10, 100, 4, 400));
+
+		verify(activeFlipTracker, never()).markItemSold(anyInt());
+		assertEquals(0, v9Events[0]);
+		assertEquals(250, session.getCollectedQuantity(ITEM_A));
+	}
+
+	@Test
+	public void autoLeavesTheFlipBoughtSinceAloneWhenADismissedListingEnds()
+	{
+		AutoRecommendService autoRecommend = mock(AutoRecommendService.class);
+		when(autoRecommend.isActive()).thenReturn(true);
+		tracker.setAutoRecommendService(autoRecommend);
+		store.setDismissedCheck(itemId -> true);
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.SELLING, ITEM_A, NAME_A, 10, 100, 0, 0));
+		tracker.handleOfferChanged(ctx(1, GrandExchangeOfferState.SELLING, ITEM_A, NAME_A, 10, 100, 0, 0));
+
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.SELLING, ITEM_A, NAME_A, 10, 100, 4, 400));
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.CANCELLED_SELL, ITEM_A, NAME_A, 10, 100, 4, 400));
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.EMPTY, ITEM_A, NAME_A, 10, 100, 0, 0));
+		tracker.handleOfferChanged(ctx(1, GrandExchangeOfferState.SOLD, ITEM_A, NAME_A, 10, 100, 10, 1000));
+
+		verify(autoRecommend, never()).resetSellAdjustmentTimer(anyInt());
+		verify(autoRecommend, never()).onOfferCancelled(anyInt(), any(), org.mockito.ArgumentMatchers.anyBoolean(), anyInt(), anyInt());
+		verify(autoRecommend, never()).onOfferCollected(anyInt(), org.mockito.ArgumentMatchers.anyBoolean(), any(), anyInt());
+		verify(autoRecommend, never()).onSellOrderCompleted(anyInt());
+		verify(autoRecommend, times(3)).onDismissedSellEnded();
+	}
+
+	@Test
+	public void onlyFillsAfterADismissalAreSyncedAndCollected()
+	{
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.BUYING, ITEM_A, NAME_A, 10, 100, 2, 200));
+		store.dismiss(ITEM_A);
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.BUYING, ITEM_A, NAME_A, 10, 100, 5, 500));
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.CANCELLED_BUY, ITEM_A, NAME_A, 10, 100, 5, 500));
+
+		verify(apiClient).syncActiveFlipAsync(eq(ITEM_A), any(), eq(3), eq(3), org.mockito.ArgumentMatchers.anyLong(), any());
+		assertEquals(3, session.getCollectedQuantity(ITEM_A));
+
+		when(activeFlipTracker.getInventoryCountForItem(anyInt())).thenReturn(3);
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.EMPTY, ITEM_A, NAME_A, 10, 100, 0, 0));
+		assertEquals(3, session.getCollectedQuantity(ITEM_A));
+	}
+
+	private void buyAndCollectThenDismiss()
+	{
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.BUYING, ITEM_A, NAME_A, 10, 100, 0, 0));
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.BOUGHT, ITEM_A, NAME_A, 10, 100, 10, 1000));
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.EMPTY, ITEM_A, NAME_A, 10, 100, 0, 0));
+		store.dismiss(ITEM_A);
+		session.removeCollectedItem(ITEM_A);
+	}
+
 	// ==================================================================
 	// Regression (#1223) — a flip's stock that has already been SOLD away
 	// must not be carried into a later same-item collect. Flip A buys 10,

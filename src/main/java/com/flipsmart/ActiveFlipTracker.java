@@ -2,7 +2,9 @@ package com.flipsmart;
 
 import com.flipsmart.domain.flip.ActiveFlip;
 import com.flipsmart.domain.offer.OfferRecord;
+import com.flipsmart.domain.offer.OfferState;
 import com.flipsmart.trading.OfferStore;
+import com.flipsmart.trading.RoundTripLedger;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -35,6 +37,7 @@ public class ActiveFlipTracker
 	private final ClientThread clientThread;
 	private final ItemManager itemManager;
 	private final OfferStore offerStore;
+	private final RoundTripLedger roundTripLedger;
 
 	@Setter
 	private Runnable onActiveFlipsRefreshNeeded;
@@ -46,7 +49,8 @@ public class ActiveFlipTracker
 		Client client,
 		ClientThread clientThread,
 		ItemManager itemManager,
-		OfferStore offerStore)
+		OfferStore offerStore,
+		RoundTripLedger roundTripLedger)
 	{
 		this.session = session;
 		this.apiClient = apiClient;
@@ -54,6 +58,7 @@ public class ActiveFlipTracker
 		this.clientThread = clientThread;
 		this.itemManager = itemManager;
 		this.offerStore = offerStore;
+		this.roundTripLedger = roundTripLedger;
 	}
 
 
@@ -70,7 +75,7 @@ public class ActiveFlipTracker
 	}
 
 	/**
-	 * Get the count of a specific item in the player's inventory.
+	 * Get the count of a specific item in the player's inventory, without units kept from a dismissed flip.
 	 * Uses canonicalize to match noted/placeholder variants of the same item.
 	 */
 	public int getInventoryCountForItem(int itemId)
@@ -79,6 +84,58 @@ public class ActiveFlipTracker
 	}
 
 	private Map<Integer, Integer> inventoryCounts()
+	{
+		Map<Integer, Integer> counts = heldCounts();
+		counts.replaceAll(this::trackedCount);
+		return counts;
+	}
+
+	/**
+	 * How many of {@code count} held units belong to a flip. For an item the player has dismissed that
+	 * is only what they bought since, less what is still in the Exchange; the rest they chose to keep.
+	 */
+	public int trackedCount(int itemId, int count)
+	{
+		String rsn = session.getRsnSafe().orElse(null);
+		if (roundTripLedger.dismissedCycle(rsn, itemId) == 0)
+		{
+			return count;
+		}
+		int bought = roundTripLedger.heldQuantity(rsn, itemId);
+		for (OfferRecord offer : offerStore.liveOffers())
+		{
+			if (offer.getItemId() == itemId && !offer.isDismissed())
+			{
+				bought -= offer.isBuy() ? offer.getTrackedQuantity() : offer.getTotalQuantity() - offer.getFilledQuantity();
+			}
+		}
+		return Math.max(0, Math.min(count, bought));
+	}
+
+	/**
+	 * At login, count a buy of a dismissed item that filled and was collected on another device, which
+	 * would otherwise pass for kept stock. Only assumed when the inventory covers the rest of the order.
+	 */
+	public void recordUnseenBuy(OfferRecord buy)
+	{
+		int itemId = buy.getItemId();
+		String rsn = session.getRsnSafe().orElse(null);
+		int missing = buy.getTotalQuantity() - buy.getFilledQuantity();
+		if (!buy.isBuy() || buy.getSlot() == null || missing <= 0 || buy.getState() == OfferState.CANCELLED_PARTIAL
+			|| roundTripLedger.dismissedCycle(rsn, itemId) == 0)
+		{
+			return;
+		}
+		int held = heldCounts().getOrDefault(itemId, 0);
+		if (held - trackedCount(itemId, held) >= missing)
+		{
+			roundTripLedger.recordFill(rsn, itemId, true, missing);
+			roundTripLedger.recordBuyBasis(rsn, itemId, missing, buy.getPrice());
+			session.addCollectedItem(itemId, missing);
+		}
+	}
+
+	private Map<Integer, Integer> heldCounts()
 	{
 		Map<Integer, Integer> counts = new HashMap<>();
 		ItemContainer inventory = client.getItemContainer(INVENTORY_CONTAINER_ID);
@@ -247,7 +304,7 @@ public class ActiveFlipTracker
 		Map<Integer, Integer> counts = inventoryCounts();
 		for (OfferRecord offer : offerStore.liveOffers())
 		{
-			if (!offer.isBuy() && offer.getItemId() > 0)
+			if (!offer.isBuy() && !offer.isDismissed() && offer.getItemId() > 0)
 			{
 				int remainingInSlot = offer.getTotalQuantity() - offer.getFilledQuantity();
 				if (remainingInSlot > 0)

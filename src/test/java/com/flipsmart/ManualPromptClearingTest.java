@@ -1,6 +1,8 @@
 package com.flipsmart;
 
+import com.flipsmart.api.dto.Dtos.FlipAdjustmentResponse;
 import com.flipsmart.api.dto.Dtos.TransactionRequest;
+import com.flipsmart.domain.offer.OfferRecord;
 import com.flipsmart.trading.OfferStore;
 
 import java.util.concurrent.CompletableFuture;
@@ -81,24 +83,28 @@ public class ManualPromptClearingTest
 	private Overlay overlay;
 	private GrandExchangeTracker tracker;
 
+	private ManualAdjustmentTracker manual;
+	private FlipSmartApiClient api;
+	private OfferStore store;
+
 	@Before
 	public void setUp() throws Exception
 	{
 		PlayerSession session = new PlayerSession();
 		session.setRsn("TestPlayer");
-		FlipSmartApiClient api = mock(FlipSmartApiClient.class);
+		api = mock(FlipSmartApiClient.class);
 		when(api.recordTransactionAsync(any(TransactionRequest.class))).thenReturn(CompletableFuture.completedFuture(null));
 		when(api.dismissActiveFlipAsync(anyInt(), any())).thenReturn(CompletableFuture.completedFuture(true));
 		when(api.markActiveFlipSellingAsync(anyInt(), any())).thenReturn(CompletableFuture.completedFuture(true));
 		ActiveFlipTracker activeFlips = mock(ActiveFlipTracker.class);
 		when(activeFlips.getInventoryCountForItem(anyInt())).thenReturn(0);
 
-		OfferStore store = new OfferStore();
+		store = new OfferStore();
 		tracker = new GrandExchangeTracker(session, api, activeFlips, mock(ItemManager.class), mock(TradeActivityLog.class));
 		tracker.setOfferStore(store);
 
 		overlay = new Overlay();
-		ManualAdjustmentTracker manual = new ManualAdjustmentTracker(api, mock(FlipSmartConfig.class, CALLS_REAL_METHODS), store);
+		manual = new ManualAdjustmentTracker(api, mock(FlipSmartConfig.class, CALLS_REAL_METHODS), store);
 		manual.setOnAdjustmentPrompt(overlay::set);
 		manual.setOnPromptCleared(overlay::clearForItem);
 		tracker.setManualAdjustmentTracker(manual);
@@ -158,6 +164,91 @@ public class ManualPromptClearingTest
 
 		event(0, GrandExchangeOfferState.SELLING, ITEM_A, NAME_A, 100, 5, 0, 0);
 		assertNull("listed: the list prompt is done", overlay.message);
+	}
+
+	@Test
+	public void listPromptClearsWhenTheFlipIsDismissed()
+	{
+		event(0, GrandExchangeOfferState.BUYING, ITEM_A, NAME_A, 100, 4, 0, 0);
+		event(0, GrandExchangeOfferState.BOUGHT, ITEM_A, NAME_A, 100, 4, 100, 400);
+		java.util.List<Integer> unhighlighted = new java.util.ArrayList<>();
+		manual.setOnClearInventoryItem(unhighlighted::add);
+
+		manual.onFlipDismissed(ITEM_A);
+
+		assertNull(overlay.message);
+		assertEquals(java.util.Collections.singletonList(ITEM_A), unhighlighted);
+	}
+
+	@Test
+	public void relistPromptClearsWhenTheFlipIsDismissed()
+	{
+		event(0, GrandExchangeOfferState.SELLING, ITEM_A, NAME_A, 100, 5, 0, 0);
+		overlay.set("Relist Water rune at 4", ITEM_A);
+
+		manual.onFlipDismissed(ITEM_A);
+
+		assertNull(overlay.message);
+	}
+
+	@Test
+	public void aPriceCheckAnsweredAfterTheDismissalDoesNotPrompt()
+	{
+		CompletableFuture<FlipAdjustmentResponse> reply = new CompletableFuture<>();
+		when(api.getFlipAdjustmentAsync(any())).thenReturn(reply);
+		long longAgo = System.currentTimeMillis() - 86_400_000L;
+		store.importRecords(java.util.Collections.singletonList(
+			OfferRecord.newOffer(1, 0, ITEM_A, NAME_A, false, 100, 5, longAgo)));
+		manual.ensureTimersForLiveOffers();
+		manual.checkTimers();
+		org.mockito.Mockito.verify(api).getFlipAdjustmentAsync(any());
+
+		store.dismiss(ITEM_A);
+		manual.onFlipDismissed(ITEM_A);
+		FlipAdjustmentResponse relist = mock(FlipAdjustmentResponse.class);
+		when(relist.needsActionOn(org.mockito.ArgumentMatchers.anyLong())).thenReturn(true);
+		when(relist.isReadjustSell()).thenReturn(true);
+		when(relist.getRecommendedPrice()).thenReturn(4L);
+		reply.complete(relist);
+
+		assertNull(overlay.message);
+	}
+
+	@Test
+	public void aDismissedOpenBuyIsNeverSuggestedForSale()
+	{
+		event(0, GrandExchangeOfferState.BUYING, ITEM_A, NAME_A, 10, 4, 2, 8);
+		store.dismiss(ITEM_A);
+		manual.onFlipDismissed(ITEM_A);
+		int[] sellPrompts = {0};
+		manual.setOnSellPriceAdjusted((id, price) -> sellPrompts[0]++);
+		manual.setOnHighlightInventoryItem(id -> sellPrompts[0]++);
+		FlipAdjustmentResponse exit = mock(FlipAdjustmentResponse.class);
+		when(exit.needsActionOn(org.mockito.ArgumentMatchers.anyLong())).thenReturn(true);
+		when(exit.isCancelAndSell()).thenReturn(true);
+		when(exit.getRecommendedPrice()).thenReturn(4L);
+		when(api.getFlipAdjustmentAsync(any())).thenReturn(CompletableFuture.completedFuture(exit));
+		store.correctActivityAt(store.bySlot(0).getOfferId(), 1L);
+		manual.clearTimer(0);
+		manual.ensureTimersForLiveOffers();
+
+		manual.checkTimers();
+
+		org.mockito.Mockito.verify(api).getFlipAdjustmentAsync(any());
+		assertEquals(0, sellPrompts[0]);
+	}
+
+	@Test
+	public void cancellingABuyAfterDismissingItDoesNotReopenTheFlipOnTheServer()
+	{
+		event(0, GrandExchangeOfferState.BUYING, ITEM_A, NAME_A, 10, 4, 0, 0);
+		event(0, GrandExchangeOfferState.BUYING, ITEM_A, NAME_A, 10, 4, 2, 8);
+		store.dismiss(ITEM_A);
+
+		event(0, GrandExchangeOfferState.CANCELLED_BUY, ITEM_A, NAME_A, 10, 4, 2, 8);
+
+		org.mockito.Mockito.verify(api, org.mockito.Mockito.never())
+			.syncActiveFlipAsync(anyInt(), any(), anyInt(), anyInt(), org.mockito.ArgumentMatchers.anyLong(), any());
 	}
 
 	@Test

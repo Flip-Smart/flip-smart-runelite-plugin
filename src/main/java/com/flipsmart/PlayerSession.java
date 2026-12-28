@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.IntPredicate;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
@@ -64,6 +65,10 @@ public class PlayerSession
 
 	@Setter
 	private volatile long bankGp;
+
+	/** Items the player dismissed; held stock of these is never tracked for sale. */
+	@Setter
+	private volatile IntPredicate dismissedCheck = itemId -> false;
 
 	private final Set<Integer> collectedItemIds = ConcurrentHashMap.newKeySet();
 	private final Map<Integer, Integer> collectedQuantities = new ConcurrentHashMap<>();
@@ -170,6 +175,10 @@ public class PlayerSession
 
 	public void addCollectedItem(int itemId, int quantity)
 	{
+		if (dismissedCheck.test(itemId))
+		{
+			return;
+		}
 		collectedItemIds.add(itemId);
 		if (quantity > 0)
 		{
@@ -180,6 +189,10 @@ public class PlayerSession
 	public void addCollectedItem(int itemId, int quantity, CollectOrigin origin, long nowMillis)
 	{
 		addCollectedItem(itemId, quantity);
+		if (!collectedItemIds.contains(itemId))
+		{
+			return;
+		}
 		if (origin != null)
 		{
 			collectOrigins.put(itemId, origin);

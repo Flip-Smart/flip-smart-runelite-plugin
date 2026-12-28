@@ -28,6 +28,8 @@ public final class OfferRecord
     private long completedAtMillis;
     @With private long lastActivityAtMillis;
     @With private String offerStage;     // "initial" | "breakeven_relist"
+    @With private boolean dismissed;     // the player removed this position from Active Flips
+    @With private int dismissedQuantity; // fills already in at that point
 
     public static final String STAGE_INITIAL = "initial";
     public static final String STAGE_BREAKEVEN_RELIST = "breakeven_relist";
@@ -50,14 +52,16 @@ public final class OfferRecord
                                        boolean buy, int totalQuantity, long price, long now)
     {
         return new OfferRecord(offerId, slot, itemId, itemName, buy, totalQuantity, price,
-            0, 0L, OfferState.NEW, now, 0L, now, STAGE_INITIAL);
+            0, 0L, OfferState.NEW, now, 0L, now, STAGE_INITIAL, false, 0);
     }
 
     public OfferRecord withFill(int newFilledQuantity, long newSpent, OfferState newState, long now)
     {
         long completed = (newState == OfferState.FILLED && completedAtMillis == 0) ? now : completedAtMillis;
+        // Units bought after a dismissal are a new position, so they lift it.
+        boolean stillDismissed = dismissed && !(buy && newFilledQuantity > filledQuantity);
         return new OfferRecord(offerId, slot, itemId, itemName, buy, totalQuantity, price,
-            newFilledQuantity, newSpent, newState, createdAtMillis, completed, now, offerStage);
+            newFilledQuantity, newSpent, newState, createdAtMillis, completed, now, offerStage, stillDismissed, dismissedQuantity);
     }
 
     /**
@@ -78,14 +82,26 @@ public final class OfferRecord
     {
         return new OfferRecord(offerId, slot, itemId, itemName, buy,
             live.totalQuantity > 0 ? live.totalQuantity : totalQuantity, price, filledQuantity, spent, state,
-            createdAtMillis, completedAtMillis, now, offerStage).withFill(live.quantitySold, live.spent, newState, now);
+            createdAtMillis, completedAtMillis, now, offerStage, dismissed, dismissedQuantity).withFill(live.quantitySold, live.spent, newState, now);
     }
 
     public OfferRecord withState(OfferState newState, long now)
     {
         Integer newSlot = newState.isTerminal() ? null : slot;
         return new OfferRecord(offerId, newSlot, itemId, itemName, buy, totalQuantity, price,
-            filledQuantity, spent, newState, createdAtMillis, completedAtMillis, now, offerStage);
+            filledQuantity, spent, newState, createdAtMillis, completedAtMillis, now, offerStage, dismissed, dismissedQuantity);
+    }
+
+    /** A sell the player dismissed while it was listed: never prompt them about it. */
+    public boolean isDismissedSell()
+    {
+        return dismissed && !buy;
+    }
+
+    /** Fills that belong to a flip, leaving out any the player dismissed. */
+    public int getTrackedQuantity()
+    {
+        return filledQuantity - dismissedQuantity;
     }
 
     public String getOfferStage()

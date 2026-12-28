@@ -198,7 +198,7 @@ public class ManualAdjustmentTracker
 	{
 		// Only remove if offer is gone (slot freed / collected) or fully filled.
 		// Partial fills don't remove the timer — the API decides whether to hold or adjust.
-		return offer == null || offer.getState() == OfferState.FILLED;
+		return offer == null || offer.getState() == OfferState.FILLED || offer.isDismissedSell();
 	}
 
 	private void processExpiredTimer(OfferAdjustmentState state, OfferRecord offer)
@@ -235,7 +235,7 @@ public class ManualAdjustmentTracker
 			}
 			// Filled mid-request: this verdict is stale.
 			OfferRecord current = offerStore.bySlot(state.geSlot);
-			if (current == null || current.getFilledQuantity() != filledAtRequest)
+			if (current == null || current.getFilledQuantity() != filledAtRequest || current.isDismissedSell())
 			{
 				return;
 			}
@@ -289,7 +289,8 @@ public class ManualAdjustmentTracker
 		{
 			notifyPrompt(response.getMessage(), state.itemId);
 		}
-		if (response.getRecommendedPrice() != null)
+		OfferRecord buy = offerStore.bySlot(state.geSlot);
+		if (response.getRecommendedPrice() != null && (buy == null || !buy.isDismissed()))
 		{
 			// Overnight exit that already bought items: surface the sell price to list at.
 			onHighlightSlot.accept(state.geSlot, response.getRecommendedPrice());
@@ -334,6 +335,21 @@ public class ManualAdjustmentTracker
 		clearPrompt(itemId, PromptKind.LIST);
 	}
 
+	/** The player dismissed the item from Active Flips: drop every prompt to sell it. */
+	public void onFlipDismissed(int itemId)
+	{
+		shownPrompts.remove(itemId);
+		onPromptCleared.accept(itemId);
+		onClearInventoryItem.accept(itemId);
+		trackedOffers.forEach((slot, state) ->
+		{
+			if (state.itemId == itemId && !state.isBuy)
+			{
+				clearTimer(slot);
+			}
+		});
+	}
+
 	private void clearPrompt(int itemId, PromptKind kind)
 	{
 		if (shownPrompts.remove(itemId, kind))
@@ -354,7 +370,8 @@ public class ManualAdjustmentTracker
 		for (OfferRecord offer : offerStore.liveOffers())
 		{
 			Integer slot = offer.getSlot();
-			if (slot == null || offer.getState() == OfferState.FILLED || trackedOffers.containsKey(slot))
+			if (slot == null || offer.getState() == OfferState.FILLED || trackedOffers.containsKey(slot)
+				|| offer.isDismissedSell())
 			{
 				continue;
 			}

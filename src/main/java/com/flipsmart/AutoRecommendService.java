@@ -604,6 +604,29 @@ public class AutoRecommendService
 		focusNextAvailableAction();
 	}
 
+	/** The player dismissed the item from Active Flips: drop its prompts and move on. */
+	public synchronized void onFlipDismissed(int itemId)
+	{
+		staleOffers.removePrompted(itemId);
+		staleOffers.removeOffer(itemId);
+		resolveActedItem(itemId);
+		clearSellAdjustmentTimer(itemId);
+		adjustments.removeBuyPrice(itemId);
+		if (active)
+		{
+			executeOrDefer(() -> focusNextAvailableAction(itemId));
+		}
+	}
+
+	/** A dismissed listing freed or finished its slot. Only the next action can change, not the item's own state. */
+	public synchronized void onDismissedSellEnded()
+	{
+		if (active)
+		{
+			focusNextAvailableAction();
+		}
+	}
+
 	/** Call before onOfferCancelled, which clears the prompted flag. */
 	public synchronized void recordCancelCooldown(int itemId)
 	{
@@ -1656,7 +1679,7 @@ public class AutoRecommendService
 			return true; // No live offer for this item in the GE
 		}
 		OfferRecord current = currentOffers.stream()
-			.filter(t -> t.getItemId() == queued.getItemId() && t.getState() != OfferState.FILLED)
+			.filter(t -> t.getItemId() == queued.getItemId() && t.getState() != OfferState.FILLED && !t.isDismissedSell())
 			.findFirst().orElse(null);
 		if (current == null)
 		{
@@ -1799,6 +1822,11 @@ public class AutoRecommendService
 	 */
 	void addToStaleQueue(OfferRecord offer)
 	{
+		if (offer.isDismissedSell())
+		{
+			return;
+		}
+
 		if (offer.getState() == OfferState.CANCELLED_PARTIAL)
 		{
 			// Cancelled but still occupying its slot until the player collects, so it reads as
@@ -2070,7 +2098,8 @@ public class AutoRecommendService
 	 */
 	private void handleSellAdjustmentResponse(SellAdjustmentState state, OfferRecord offer, FlipAdjustmentResponse response)
 	{
-		if (response == null)
+		if (response == null || offerStore.forItem(offer.getItemId()).stream()
+			.anyMatch(r -> r.getOfferId() == offer.getOfferId() && r.isDismissedSell()))
 		{
 			return;
 		}
@@ -2152,7 +2181,7 @@ public class AutoRecommendService
 	{
 		for (OfferRecord offer : offerStore.liveOffers())
 		{
-			if (offer.getItemId() == itemId && !offer.isBuy())
+			if (offer.getItemId() == itemId && !offer.isBuy() && !offer.isDismissed())
 			{
 				return offer;
 			}
