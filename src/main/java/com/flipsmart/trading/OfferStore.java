@@ -284,6 +284,23 @@ public final class OfferStore
     }
 
     /**
+     * Forget the position held in {@code itemId}: mark the records behind it so nothing derives a
+     * flip from them again. An order still open is marked too; its next buy fill lifts the mark.
+     */
+    public synchronized void dismiss(int itemId)
+    {
+        byOfferId.replaceAll((id, r) -> r.getItemId() == itemId ? r.withDismissed(true) : r);
+    }
+
+    /** The player dismissed their position in {@code itemId} and has bought none since. */
+    public synchronized boolean isDismissed(int itemId)
+    {
+        List<OfferRecord> records = forItem(itemId);
+        return records.stream().anyMatch(OfferRecord::isDismissed)
+            && records.stream().noneMatch(r -> r.isBuy() && r.getFilledQuantity() > 0 && !r.isDismissed());
+    }
+
+    /**
      * Replace the createdAt timestamp of the record with {@code offerId}, preserving
      * its slot index. No-op when the offerId is unknown. Used to backfill a missing
      * placement time from an authoritative external source (e.g. backend active flips).

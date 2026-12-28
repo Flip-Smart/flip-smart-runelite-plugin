@@ -604,6 +604,19 @@ public class AutoRecommendService
 		focusNextAvailableAction();
 	}
 
+	/** The player dismissed the item from Active Flips: drop its prompts and move on. */
+	public synchronized void onFlipDismissed(int itemId)
+	{
+		staleOffers.removePrompted(itemId);
+		staleOffers.removeOffer(itemId);
+		resolveActedItem(itemId);
+		clearSellAdjustmentTimer(itemId);
+		if (active)
+		{
+			executeOrDefer(() -> focusNextAvailableAction(itemId));
+		}
+	}
+
 	/** Call before onOfferCancelled, which clears the prompted flag. */
 	public synchronized void recordCancelCooldown(int itemId)
 	{
@@ -1799,6 +1812,11 @@ public class AutoRecommendService
 	 */
 	void addToStaleQueue(OfferRecord offer)
 	{
+		if (offer.isDismissedSell())
+		{
+			return;
+		}
+
 		if (offer.getState() == OfferState.CANCELLED_PARTIAL)
 		{
 			// Cancelled but still occupying its slot until the player collects, so it reads as

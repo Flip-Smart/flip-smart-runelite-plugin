@@ -441,6 +441,10 @@ public class FlipSmartPlugin extends Plugin
 	 */
 	public AwaitingSaleLots.BuyBasis buyBasisForItem(int itemId, int quantity)
 	{
+		if (offerStore.isDismissed(itemId))
+		{
+			return null;
+		}
 		List<OfferRecord> buys = new ArrayList<>();
 		for (OfferRecord r : offerStore.forItem(itemId))
 		{
@@ -450,6 +454,29 @@ public class FlipSmartPlugin extends Plugin
 			}
 		}
 		return AwaitingSaleLots.resolveBuyBasis(buys, getCycleBasisForItem(itemId, quantity));
+	}
+
+	/**
+	 * Stop tracking the player's position in {@code itemId} after they dismissed it. The Active
+	 * Flips tab and the sell prompts are built from local records, so closing the flip on the
+	 * server alone leaves both in place. Buying the item again tracks it as usual.
+	 */
+	void forgetFlip(int itemId)
+	{
+		clientThread.invokeLater(() ->
+		{
+			offerStore.dismiss(itemId);
+			session.removeCollectedItem(itemId);
+			roundTripLedger.forget(getCurrentRsnSafe().orElse(null), itemId);
+			manualAdjustmentTracker.onFlipDismissed(itemId);
+			autoRecommendService.onFlipDismissed(itemId);
+			offlineSyncService.persistOfferState();
+			pushActiveFlipsSnapshot();
+			if (flipFinderPanel != null)
+			{
+				flipFinderPanel.onFlipDismissed(itemId);
+			}
+		});
 	}
 
 	/**
@@ -470,7 +497,7 @@ public class FlipSmartPlugin extends Plugin
 		Set<Integer> liveSellItemIds = new HashSet<>();
 		for (OfferRecord r : offerStore.liveOffers())
 		{
-			if (!r.isBuy() && r.getSlot() != null)
+			if (!r.isBuy() && r.getSlot() != null && !r.isDismissed())
 			{
 				liveSellOffers.add(r);
 				liveSellItemIds.add(r.getItemId());
@@ -879,6 +906,7 @@ public class FlipSmartPlugin extends Plugin
 			System::currentTimeMillis,
 			() -> { if (flipFinderPanel != null) flipFinderPanel.refresh(); },
 			() -> { if (flipFinderPanel != null) flipFinderPanel.refreshActiveFlips(); });
+		session.setDismissedCheck(offerStore::isDismissed);
 		serviceWiring.wireServiceCallbacks(this, offlineSyncService, activeFlipTracker, refreshCoalescer);
 		autoRecommendService = serviceWiring.initializeAutoRecommendService(this, config, flipAssistOverlay, geSlotOverlay, offerStore, notifier, clientUI);
 		activeOfferAdvisorService = serviceWiring.initializeActiveOfferAdvisor(this);

@@ -81,6 +81,8 @@ public class ManualPromptClearingTest
 	private Overlay overlay;
 	private GrandExchangeTracker tracker;
 
+	private ManualAdjustmentTracker manual;
+
 	@Before
 	public void setUp() throws Exception
 	{
@@ -98,7 +100,7 @@ public class ManualPromptClearingTest
 		tracker.setOfferStore(store);
 
 		overlay = new Overlay();
-		ManualAdjustmentTracker manual = new ManualAdjustmentTracker(api, mock(FlipSmartConfig.class, CALLS_REAL_METHODS), store);
+		manual = new ManualAdjustmentTracker(api, mock(FlipSmartConfig.class, CALLS_REAL_METHODS), store);
 		manual.setOnAdjustmentPrompt(overlay::set);
 		manual.setOnPromptCleared(overlay::clearForItem);
 		tracker.setManualAdjustmentTracker(manual);
@@ -158,6 +160,20 @@ public class ManualPromptClearingTest
 
 		event(0, GrandExchangeOfferState.SELLING, ITEM_A, NAME_A, 100, 5, 0, 0);
 		assertNull("listed: the list prompt is done", overlay.message);
+	}
+
+	@Test
+	public void listPromptClearsWhenTheFlipIsDismissed()
+	{
+		event(0, GrandExchangeOfferState.BUYING, ITEM_A, NAME_A, 100, 4, 0, 0);
+		event(0, GrandExchangeOfferState.BOUGHT, ITEM_A, NAME_A, 100, 4, 100, 400);
+		java.util.List<Integer> unhighlighted = new java.util.ArrayList<>();
+		manual.setOnClearInventoryItem(unhighlighted::add);
+
+		manual.onFlipDismissed(ITEM_A);
+
+		assertNull(overlay.message);
+		assertEquals(java.util.Collections.singletonList(ITEM_A), unhighlighted);
 	}
 
 	@Test

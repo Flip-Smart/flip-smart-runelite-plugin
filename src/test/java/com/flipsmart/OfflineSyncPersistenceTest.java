@@ -226,6 +226,24 @@ public class OfflineSyncPersistenceTest
 		assertFalse("collected savedAt must not be persisted", configStore.containsKey("collectedItemsSavedAt_Zezima"));
 	}
 
+	@Test
+	public void dismissedStockIsNotRebuiltIntoCollectedSet()
+	{
+		when(session.getRsn()).thenReturn("Zezima");
+		when(session.isOfflineSyncCompleted()).thenReturn(false);
+		when(activeFlipTracker.getInventoryCountForItem(4824)).thenReturn(10);
+		store.apply(sig(0, GrandExchangeOfferState.BOUGHT, 4824, 10, 10), 2000L);
+		store.dismiss(4824);
+
+		service.persistOfferState();
+		store.importRecords(Collections.emptyList()); // fresh login
+		when(client.getGrandExchangeOffers()).thenReturn(new GrandExchangeOffer[0]);
+
+		service.syncOfflineFills();
+
+		verify(session, never()).addCollectedItem(eq(4824), anyInt());
+	}
+
 	/**
 	 * A partially-filled buy still sitting in its GE slot has NOT been collected — those fills are
 	 * in the Exchange, not the inventory. It must not contribute to the collected set even when the

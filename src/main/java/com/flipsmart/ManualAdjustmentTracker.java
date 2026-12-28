@@ -198,7 +198,7 @@ public class ManualAdjustmentTracker
 	{
 		// Only remove if offer is gone (slot freed / collected) or fully filled.
 		// Partial fills don't remove the timer — the API decides whether to hold or adjust.
-		return offer == null || offer.getState() == OfferState.FILLED;
+		return offer == null || offer.getState() == OfferState.FILLED || offer.isDismissedSell();
 	}
 
 	private void processExpiredTimer(OfferAdjustmentState state, OfferRecord offer)
@@ -334,6 +334,20 @@ public class ManualAdjustmentTracker
 		clearPrompt(itemId, PromptKind.LIST);
 	}
 
+	/** The player dismissed the item from Active Flips: drop every prompt to sell it. */
+	public void onFlipDismissed(int itemId)
+	{
+		clearListPrompt(itemId);
+		onClearInventoryItem.accept(itemId);
+		trackedOffers.forEach((slot, state) ->
+		{
+			if (state.itemId == itemId && !state.isBuy)
+			{
+				clearTimer(slot);
+			}
+		});
+	}
+
 	private void clearPrompt(int itemId, PromptKind kind)
 	{
 		if (shownPrompts.remove(itemId, kind))
@@ -354,7 +368,8 @@ public class ManualAdjustmentTracker
 		for (OfferRecord offer : offerStore.liveOffers())
 		{
 			Integer slot = offer.getSlot();
-			if (slot == null || offer.getState() == OfferState.FILLED || trackedOffers.containsKey(slot))
+			if (slot == null || offer.getState() == OfferState.FILLED || trackedOffers.containsKey(slot)
+				|| offer.isDismissedSell())
 			{
 				continue;
 			}

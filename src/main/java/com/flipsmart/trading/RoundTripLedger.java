@@ -304,6 +304,20 @@ public final class RoundTripLedger
         }
     }
 
+    /** The player dismissed the position: close its cycle so the next buy starts a new one. */
+    public void forget(String rsn, int itemId)
+    {
+        synchronized (lock)
+        {
+            Entry e = byRsn.getOrDefault(rsn, Collections.emptyMap()).get(itemId);
+            if (e != null && e.heldQuantity > 0)
+            {
+                e.heldQuantity = 0;
+                closeCycle(e);
+            }
+        }
+    }
+
     private static int slotKey(int slot, boolean isBuy)
     {
         return slot * 2 + (isBuy ? 1 : 0);

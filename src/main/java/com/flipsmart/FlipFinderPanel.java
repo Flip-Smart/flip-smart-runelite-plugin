@@ -4414,8 +4414,7 @@ public class FlipFinderPanel extends PluginPanel
 				{
 					if (Boolean.TRUE.equals(success))
 					{
-						// Refresh the active flips list
-						refreshActiveFlips();
+						plugin.forgetFlip(flip.getItemId());
 						JOptionPane.showMessageDialog(
 							this,
 							String.format("%s has been removed from active flips.", flip.getItemName()),
@@ -4432,6 +4431,20 @@ public class FlipFinderPanel extends PluginPanel
 		}
 	}
 	
+	/** The dismissed item is no longer tracked: drop its card, and its sell prompt if one is up. */
+	void onFlipDismissed(int itemId)
+	{
+		SwingUtilities.invokeLater(() ->
+		{
+			if (currentFocus != null && currentFocus.getItemId() == itemId && currentFocus.isSelling())
+			{
+				clearFocus();
+			}
+			renderActiveFlips();
+			refreshActiveFlips();
+		});
+	}
+
 	/**
 	 * Get the current scroll position of a scroll pane.
 	 */
