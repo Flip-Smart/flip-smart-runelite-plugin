@@ -4,6 +4,7 @@ import com.flipsmart.api.dto.Dtos.FlipAdjustmentResponse;
 import com.flipsmart.domain.flip.FlipRecommendation;
 import com.flipsmart.domain.offer.OfferRecord;
 import com.flipsmart.domain.offer.OfferSignal;
+import com.flipsmart.domain.offer.OfferState;
 import com.flipsmart.recommend.ActionStep;
 import com.flipsmart.recommend.CollectOrigin;
 import com.flipsmart.trading.OfferStore;
@@ -38,6 +39,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -193,6 +195,44 @@ public class DismissActiveFlipTest
 	}
 
 	@Test
+	public void dismissingDropsTheItemsSavedSellPrice()
+	{
+		session.setRecommendedPrice(ROPE, 85);
+
+		plugin.forgetFlip(ROPE, RSN);
+
+		assertEquals(null, session.getRecommendedPrice(ROPE));
+	}
+
+	@Test
+	public void theDismissalEndsOnceThePlayerOwnsNoneOfTheItem()
+	{
+		buyAndCollect(0, 2);
+		plugin.forgetFlip(ROPE, RSN);
+		ledger.capHeld(RSN, Collections.singletonMap(ROPE, 2L));
+		assertTrue(plugin.isDismissed(ROPE));
+
+		ledger.capHeld(RSN, Collections.emptyMap());
+
+		assertFalse(plugin.isDismissed(ROPE));
+	}
+
+	@Test
+	public void theExchangeHighlightSkipsADismissedListing() throws Exception
+	{
+		GrandExchangeSlotOverlay overlay = mock(GrandExchangeSlotOverlay.class);
+		inject("geSlotOverlay", overlay);
+		signal(0, GrandExchangeOfferState.SELLING, 0, 100);
+		plugin.forgetFlip(ROPE, RSN);
+		plugin.highlightSlotForItem(ROPE);
+		verify(overlay, never()).setAdjustmentHighlight(anyInt());
+
+		signal(1, GrandExchangeOfferState.BUYING, 0, 250);
+		plugin.highlightSlotForItem(ROPE);
+		verify(overlay).setAdjustmentHighlight(1);
+	}
+
+	@Test
 	public void aDismissalIsNotAppliedToAnotherAccount()
 	{
 		buyAndCollect(0, 2);
@@ -253,7 +293,7 @@ public class DismissActiveFlipTest
 
 		signal(1, GrandExchangeOfferState.BUYING, 0, 250);
 		signal(1, GrandExchangeOfferState.BUYING, 1, 250);
-		assertEquals("only the unit just bought", 1, trackedQuantity());
+		assertEquals("the unit just bought is still in the Exchange", 0, cards());
 
 		signal(1, GrandExchangeOfferState.BOUGHT, 250, 250);
 		signal(1, GrandExchangeOfferState.EMPTY, 250, 250);
@@ -358,6 +398,12 @@ public class DismissActiveFlipTest
 		verifyNoInteractions(relist);
 	}
 
+	/** As the login sync leaves an order whose slot is gone: collected, with only the fills it had seen. */
+	private void buyAndDropFromExchange(OfferRecord order)
+	{
+		store.importRecords(Collections.singletonList(order.withState(OfferState.COLLECTED, 1L)));
+	}
+
 	private OfferRecord openBuy()
 	{
 		return store.liveOffers().stream().filter(OfferRecord::isBuy).findFirst().get();
@@ -370,20 +416,16 @@ public class DismissActiveFlipTest
 		plugin.forgetFlip(ROPE, RSN);
 		store.apply(new OfferSignal(1, GrandExchangeOfferState.BUYING, ROPE, "Rope", 250, 500, 0, 0), 1L);
 		OfferRecord order = openBuy();
+		buyAndDropFromExchange(order);
 
 		tracker.recordUnseenBuy(order);
 		assertEquals("the kept units alone are not the order", 0, cards());
 
 		hold(252);
 		tracker.recordUnseenBuy(order);
-		tracker.recordUnseenBuy(order);
 
 		assertEquals(250, trackedQuantity());
 		assertEquals(500, plugin.getProjectedActiveFlips(null).get(0).getAverageBuyPrice());
-		assertEquals(null, store.bySlot(1));
-		hold(600);
-		tracker.recordUnseenBuy(order);
-		assertEquals("counted once", 250, trackedQuantity());
 	}
 
 	@Test
@@ -393,6 +435,7 @@ public class DismissActiveFlipTest
 		signal(0, GrandExchangeOfferState.BUYING, 2, 10);
 		plugin.forgetFlip(ROPE, RSN);
 		OfferRecord order = openBuy();
+		buyAndDropFromExchange(order);
 		hold(10);
 
 		tracker.recordUnseenBuy(order);
@@ -439,11 +482,12 @@ public class DismissActiveFlipTest
 		plugin.forgetFlip(ROPE, RSN);
 		assertEquals(0, cards());
 
-		signal(0, GrandExchangeOfferState.BUYING, 5, 10);
-		hold(5);
+		signal(0, GrandExchangeOfferState.BOUGHT, 10, 10);
+		signal(0, GrandExchangeOfferState.EMPTY, 10, 10);
+		hold(10);
 
 		assertEquals(1, cards());
-		assertEquals("the 2 kept units stay out", 3, trackedQuantity());
+		assertEquals("the 2 kept units stay out", 8, trackedQuantity());
 	}
 
 	@Test

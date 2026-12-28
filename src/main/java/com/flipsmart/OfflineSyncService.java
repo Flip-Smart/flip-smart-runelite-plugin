@@ -908,9 +908,9 @@ public class OfflineSyncService
 		Map<Integer, Integer> filledByItem = new HashMap<>();
 		for (OfferRecord r : records)
 		{
-			if (r != null && r.isBuy() && r.getFilledQuantity() > 0 && !r.isDismissed())
+			if (r != null && r.isBuy() && r.getTrackedQuantity() > 0)
 			{
-				filledByItem.merge(r.getItemId(), r.getFilledQuantity(), Integer::sum);
+				filledByItem.merge(r.getItemId(), r.getTrackedQuantity(), Integer::sum);
 			}
 		}
 		return filledByItem;

@@ -611,9 +611,19 @@ public class AutoRecommendService
 		staleOffers.removeOffer(itemId);
 		resolveActedItem(itemId);
 		clearSellAdjustmentTimer(itemId);
+		adjustments.removeBuyPrice(itemId);
 		if (active)
 		{
 			executeOrDefer(() -> focusNextAvailableAction(itemId));
+		}
+	}
+
+	/** A dismissed listing freed or finished its slot. Only the next action can change, not the item's own state. */
+	public synchronized void onDismissedSellEnded()
+	{
+		if (active)
+		{
+			focusNextAvailableAction();
 		}
 	}
 
@@ -1669,7 +1679,7 @@ public class AutoRecommendService
 			return true; // No live offer for this item in the GE
 		}
 		OfferRecord current = currentOffers.stream()
-			.filter(t -> t.getItemId() == queued.getItemId() && t.getState() != OfferState.FILLED)
+			.filter(t -> t.getItemId() == queued.getItemId() && t.getState() != OfferState.FILLED && !t.isDismissedSell())
 			.findFirst().orElse(null);
 		if (current == null)
 		{

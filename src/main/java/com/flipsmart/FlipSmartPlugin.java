@@ -475,6 +475,7 @@ public class FlipSmartPlugin extends Plugin
 			v9Store().persist(configManager, v9StateKey());
 			offerStore.dismiss(itemId);
 			session.removeCollectedItem(itemId);
+			session.removeRecommendedPrice(itemId);
 			roundTripLedger.forget(rsn, itemId);
 			manualAdjustmentTracker.onFlipDismissed(itemId);
 			autoRecommendService.onFlipDismissed(itemId);
@@ -963,7 +964,7 @@ public class FlipSmartPlugin extends Plugin
 		geSlotOverlay.clearAllAdjustmentHighlights();
 		for (OfferRecord offer : offerStore.liveOffers())
 		{
-			if (offer.getItemId() == itemId && offer.getSlot() != null)
+			if (offer.getItemId() == itemId && offer.getSlot() != null && !offer.isDismissedSell())
 			{
 				geSlotOverlay.setAdjustmentHighlight(offer.getSlot());
 				return;
@@ -2872,7 +2873,7 @@ public class FlipSmartPlugin extends Plugin
 		int itemId = resp.getItemIdHint();
 		for (OfferRecord offer : offerStore.liveOffers())
 		{
-			if (offer.getItemId() == itemId)
+			if (offer.getItemId() == itemId && !offer.isDismissedSell())
 			{
 				if (resp.getNewPrice() != null)
 				{

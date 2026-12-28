@@ -92,7 +92,7 @@ public class ActiveFlipTracker
 
 	/**
 	 * How many of {@code count} held units belong to a flip. For an item the player has dismissed that
-	 * is only what they bought since and have not listed; the rest is stock they chose to keep.
+	 * is only what they bought since, less what is still in the Exchange; the rest they chose to keep.
 	 */
 	public int trackedCount(int itemId, int count)
 	{
@@ -104,17 +104,17 @@ public class ActiveFlipTracker
 		int bought = roundTripLedger.heldQuantity(rsn, itemId);
 		for (OfferRecord offer : offerStore.liveOffers())
 		{
-			if (offer.getItemId() == itemId && !offer.isBuy() && !offer.isDismissed())
+			if (offer.getItemId() == itemId && !offer.isDismissed())
 			{
-				bought -= offer.getTotalQuantity() - offer.getFilledQuantity();
+				bought -= offer.isBuy() ? offer.getTrackedQuantity() : offer.getTotalQuantity() - offer.getFilledQuantity();
 			}
 		}
 		return Math.max(0, Math.min(count, bought));
 	}
 
 	/**
-	 * Count a buy of a dismissed item that filled and was collected on another device, which would
-	 * otherwise pass for kept stock. Only assumed when the inventory covers the whole rest of the order.
+	 * At login, count a buy of a dismissed item that filled and was collected on another device, which
+	 * would otherwise pass for kept stock. Only assumed when the inventory covers the rest of the order.
 	 */
 	public void recordUnseenBuy(OfferRecord buy)
 	{
@@ -122,8 +122,7 @@ public class ActiveFlipTracker
 		String rsn = session.getRsnSafe().orElse(null);
 		int missing = buy.getTotalQuantity() - buy.getFilledQuantity();
 		if (!buy.isBuy() || buy.getSlot() == null || missing <= 0 || buy.getState() == OfferState.CANCELLED_PARTIAL
-			|| roundTripLedger.dismissedCycle(rsn, itemId) == 0
-			|| offerStore.forItem(itemId).stream().anyMatch(r -> r.getOfferId() == buy.getOfferId() && r.getState().isTerminal()))
+			|| roundTripLedger.dismissedCycle(rsn, itemId) == 0)
 		{
 			return;
 		}
@@ -132,7 +131,6 @@ public class ActiveFlipTracker
 		{
 			roundTripLedger.recordFill(rsn, itemId, true, missing);
 			roundTripLedger.recordBuyBasis(rsn, itemId, missing, buy.getPrice());
-			offerStore.closeUnseen(buy.getOfferId(), System.currentTimeMillis());
 			session.addCollectedItem(itemId, missing);
 		}
 	}

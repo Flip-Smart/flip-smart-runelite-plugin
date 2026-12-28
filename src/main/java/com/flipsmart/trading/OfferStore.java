@@ -303,14 +303,8 @@ public final class OfferStore
      */
     public synchronized void dismiss(int itemId)
     {
-        byOfferId.replaceAll((id, r) -> r.getItemId() == itemId ? r.withDismissed(true) : r);
-    }
-
-    /** Close a record whose slot turned out to be empty without its ending being seen. */
-    public synchronized void closeUnseen(long offerId, long now)
-    {
-        byOfferId.computeIfPresent(offerId, (id, r) -> r.withState(OfferState.COLLECTED, now));
-        slotToOfferId.values().remove(offerId);
+        byOfferId.replaceAll((id, r) -> r.getItemId() == itemId
+            ? r.withDismissed(true).withDismissedQuantity(r.getFilledQuantity()) : r);
     }
 
     /**

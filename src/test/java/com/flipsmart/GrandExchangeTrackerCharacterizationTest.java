@@ -407,13 +407,41 @@ public class GrandExchangeTrackerCharacterizationTest
 	}
 
 	@Test
-	public void anEmptiedBuySlotIsCheckedForUnseenFills()
+	public void autoLeavesTheFlipBoughtSinceAloneWhenADismissedListingEnds()
 	{
-		tracker.handleOfferChanged(ctx(1, GrandExchangeOfferState.BUYING, ITEM_A, NAME_A, 8, 100, 0, 0));
-		OfferRecord order = store.bySlot(1);
-		tracker.handleOfferChanged(ctx(1, GrandExchangeOfferState.EMPTY, ITEM_A, NAME_A, 8, 100, 0, 0));
+		AutoRecommendService autoRecommend = mock(AutoRecommendService.class);
+		when(autoRecommend.isActive()).thenReturn(true);
+		tracker.setAutoRecommendService(autoRecommend);
+		store.setDismissedCheck(itemId -> true);
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.SELLING, ITEM_A, NAME_A, 10, 100, 0, 0));
+		tracker.handleOfferChanged(ctx(1, GrandExchangeOfferState.SELLING, ITEM_A, NAME_A, 10, 100, 0, 0));
 
-		verify(activeFlipTracker).recordUnseenBuy(order);
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.SELLING, ITEM_A, NAME_A, 10, 100, 4, 400));
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.CANCELLED_SELL, ITEM_A, NAME_A, 10, 100, 4, 400));
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.EMPTY, ITEM_A, NAME_A, 10, 100, 0, 0));
+		tracker.handleOfferChanged(ctx(1, GrandExchangeOfferState.SOLD, ITEM_A, NAME_A, 10, 100, 10, 1000));
+
+		verify(autoRecommend, never()).resetSellAdjustmentTimer(anyInt());
+		verify(autoRecommend, never()).onOfferCancelled(anyInt(), any(), org.mockito.ArgumentMatchers.anyBoolean(), anyInt(), anyInt());
+		verify(autoRecommend, never()).onOfferCollected(anyInt(), org.mockito.ArgumentMatchers.anyBoolean(), any(), anyInt());
+		verify(autoRecommend, never()).onSellOrderCompleted(anyInt());
+		verify(autoRecommend, times(3)).onDismissedSellEnded();
+	}
+
+	@Test
+	public void onlyFillsAfterADismissalAreSyncedAndCollected()
+	{
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.BUYING, ITEM_A, NAME_A, 10, 100, 2, 200));
+		store.dismiss(ITEM_A);
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.BUYING, ITEM_A, NAME_A, 10, 100, 5, 500));
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.CANCELLED_BUY, ITEM_A, NAME_A, 10, 100, 5, 500));
+
+		verify(apiClient).syncActiveFlipAsync(eq(ITEM_A), any(), eq(3), eq(3), org.mockito.ArgumentMatchers.anyLong(), any());
+		assertEquals(3, session.getCollectedQuantity(ITEM_A));
+
+		when(activeFlipTracker.getInventoryCountForItem(anyInt())).thenReturn(3);
+		tracker.handleOfferChanged(ctx(0, GrandExchangeOfferState.EMPTY, ITEM_A, NAME_A, 10, 100, 0, 0));
+		assertEquals(3, session.getCollectedQuantity(ITEM_A));
 	}
 
 	private void buyAndCollectThenDismiss()

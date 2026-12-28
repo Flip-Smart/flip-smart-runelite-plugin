@@ -295,6 +295,10 @@ public final class RoundTripLedger
             byRsn.getOrDefault(rsn, Collections.emptyMap()).forEach((itemId, e) ->
             {
                 long have = owned.getOrDefault(itemId, 0L);
+                if (have == 0)
+                {
+                    e.dismissedCycle = 0; // nothing kept is left
+                }
                 if (e.heldQuantity > have)
                 {
                     e.heldQuantity = (int) have;
